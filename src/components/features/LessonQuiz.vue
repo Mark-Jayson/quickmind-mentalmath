@@ -24,7 +24,7 @@
           v-model="userAnswer"
           type="text"
           class="quiz-input"
-          placeholder="Type answer..."
+          :placeholder="currentQuestion.answer && isNaN(Number(currentQuestion.answer)) ? 'e.g. Monday or Mon' : 'Type answer...'"
           @keyup.enter="submit"
         />
       </div>
@@ -104,11 +104,20 @@ function startQuiz() {
   })
 }
 
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+
+function isCorrectAnswer(input, expected) {
+  const given = input.toString().toLowerCase().trim().replace(/,/g, '')
+  const want = expected.toString().toLowerCase().trim()
+  if (given === want) return true
+  // Accept weekday abbreviations like "sat" or "thurs".
+  return WEEKDAYS.includes(want) && given.length >= 3 && want.startsWith(given)
+}
+
 function submit() {
-  if (!userAnswer.value) return
+  if (!userAnswer.value.trim()) return
   
-  const isCorrect = userAnswer.value.toString().toLowerCase().trim() === currentQuestion.value.answer.toString().toLowerCase().trim()
-  if (isCorrect) score.value++
+  if (isCorrectAnswer(userAnswer.value, currentQuestion.value.answer)) score.value++
   
   if (currentIndex.value < 9) {
     currentIndex.value++

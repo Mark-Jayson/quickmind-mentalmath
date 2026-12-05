@@ -7,27 +7,39 @@
     <div class="badge-tooltip">
       <div class="tooltip-name">{{ name }}</div>
       <div class="tooltip-desc">{{ description }}</div>
-      <div v-if="xp" class="tooltip-xp">+{{ xp }} XP</div>
+      <div v-if="xpValue" class="tooltip-xp">+{{ xpValue }} XP</div>
     </div>
   </div>
 </template>
 
 <script setup>
 import { computed } from 'vue'
-import * as LucideIcons from 'lucide-vue-next'
+// Import only the icons the badge catalog (sql/seed.sql) uses — `import *`
+// pulled the entire Lucide set (~800 KB) into the bundle.
+import {
+  Award, Brain, Calculator, Calendar, Cpu, Flag, GraduationCap, Grid3X3,
+  Hash, Layers, Medal, Plus, Square, Star, Target, Trophy, Zap,
+} from 'lucide-vue-next'
+
+defineOptions({ inheritAttrs: false })
+
+const ICONS = {
+  Award, Brain, Calculator, Calendar, Cpu, Flag, GraduationCap, Grid3X3,
+  Hash, Layers, Medal, Plus, Square, Star, Target, Trophy, Zap,
+}
 
 const props = defineProps({
   name: String,
   description: String,
-  icon: String, // Icon name from Lucide
+  icon: String, // Icon name from Lucide (see ICONS)
   category: String, // lesson, mathlympics, milestone
   count: { type: Number, default: 1 },
-  xp: Number
+  xp: Number,
+  xp_reward: Number,
 })
 
-const iconComponent = computed(() => {
-  return LucideIcons[props.icon] || LucideIcons.Award
-})
+const iconComponent = computed(() => ICONS[props.icon] || Award)
+const xpValue = computed(() => props.xp ?? props.xp_reward)
 </script>
 
 <style scoped>

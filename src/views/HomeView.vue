@@ -210,7 +210,7 @@ import { BookOpen, Timer, Trophy, Brain, ArrowRight } from 'lucide-vue-next'
 
 const features = [
   { icon: BookOpen, title: 'Interactive Lessons', desc: 'Step-by-step techniques from Arthur Benjamin\'s "Secrets of Mental Math" with worked examples and practice.' },
-  { icon: Timer, title: 'Challenges', desc: 'Timed challenges across 4 categories. Track your speed and accuracy as you improve.' },
+  { icon: Timer, title: 'Challenges', desc: 'Timed challenges across 6 categories. Track your speed and accuracy as you improve.' },
   { icon: Trophy, title: 'Global Leaderboards', desc: 'Compete against other mental math enthusiasts. Climb the ranks by accuracy and speed.' },
   { icon: Brain, title: 'Memory Techniques', desc: 'Learn the phonetic code and workspace management strategies used by professionals.' },
 ]

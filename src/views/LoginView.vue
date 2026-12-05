@@ -7,16 +7,19 @@
         <hr class="plasma-line" />
       </div>
 
-      <div class="social-login">
-        <QmButton variant="outline" block :loading="loading" @click="handleGoogleLogin">
-          <img src="https://www.svgrepo.com/show/475656/google-color.svg" alt="Google" class="social-icon" />
-          Sign in with Google
-        </QmButton>
-      </div>
+      <template v-if="authStore.googleClientId">
+        <div class="social-login">
+          <GoogleSignInButton
+            :client-id="authStore.googleClientId"
+            text="signin_with"
+            @credential="handleGoogleCredential"
+          />
+        </div>
 
-      <div class="divider">
-        <span>OR</span>
-      </div>
+        <div class="divider">
+          <span>OR</span>
+        </div>
+      </template>
 
       <form @submit.prevent="handleLogin" class="auth-form">
         <QmInput
@@ -55,6 +58,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import QmInput from '@/components/ui/QmInput.vue'
 import QmButton from '@/components/ui/QmButton.vue'
+import GoogleSignInButton from '@/components/features/GoogleSignInButton.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -77,11 +81,9 @@ async function handleLogin() {
 
   loading.value = true
   try {
-    const { error } = await authStore.signIn(email.value, password.value)
+    const { error } = await authStore.signIn(email.value.trim(), password.value)
     if (error) throw error
-    
-    const redirect = route.query.redirect || '/dashboard'
-    router.push(redirect)
+    goToRedirect()
   } catch (err) {
     serverError.value = err.message || 'Invalid email or password'
   } finally {
@@ -89,17 +91,25 @@ async function handleLogin() {
   }
 }
 
-async function handleGoogleLogin() {
+async function handleGoogleCredential(credential) {
   serverError.value = ''
   loading.value = true
   try {
-    const { error } = await authStore.signInWithOAuth()
+    const { error } = await authStore.signInWithGoogle(credential)
     if (error) throw error
-    // Redirect happens automatically by Supabase
+    goToRedirect()
   } catch (err) {
     serverError.value = err.message || 'Google sign in failed'
+  } finally {
     loading.value = false
   }
+}
+
+function goToRedirect() {
+  // Only follow in-app redirects (avoid open redirects like ?redirect=//evil.com).
+  const redirect = route.query.redirect
+  const safe = typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
+  router.push(safe ? redirect : '/dashboard')
 }
 </script>
 

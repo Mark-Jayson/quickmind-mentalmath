@@ -23,7 +23,7 @@
           >
             {{ i + 1 }}
           </button>
-          <div class="step-progress" :style="{ width: `${((currentStep) / (lessonData.steps.length - 1)) * 100}%` }" />
+          <div class="step-progress" :style="{ width: `${lessonData.steps.length > 1 ? (currentStep / (lessonData.steps.length - 1)) * 100 : 100}%` }" />
         </div>
 
         <div class="step-content animate-fade-in" :key="currentStep">
@@ -56,8 +56,9 @@
       <LessonQuiz 
         v-else 
         :lessonId="$route.params.id" 
-        @complete="completeLesson" 
+        @complete="completeLesson"
       />
+      <p v-if="completionError" class="completion-error">{{ completionError }}</p>
     </div>
 
     <!-- Badge Overlay -->
@@ -89,6 +90,8 @@ const showQuiz = ref(false)
 const newBadges = ref([])
 const showBadgeOverlay = ref(false)
 const currentBadgeIndex = ref(0)
+const completing = ref(false)
+const completionError = ref('')
 
 const lessonsDB = {
   left_to_right_addition: {
@@ -199,10 +202,18 @@ const lessonData = computed(() => {
 })
 
 async function completeLesson(quizScore) {
+  if (completing.value) return
+  completionError.value = ''
   if (authStore.user) {
-    const result = await lessonsStore.markComplete(authStore.user.id, route.params.id, quizScore)
+    completing.value = true
+    const result = await lessonsStore.markComplete(route.params.id, quizScore)
+    completing.value = false
+    if (result.error) {
+      completionError.value = `Couldn't save your progress: ${result.error.message}. Please try again.`
+      return
+    }
     await authStore.fetchProfile() // Ensure XP reflects in header
-    
+
     if (result.new_badges && result.new_badges.length > 0) {
       newBadges.value = result.new_badges
       currentBadgeIndex.value = 0
@@ -357,4 +368,14 @@ function handleOverlayClose() {
 }
 
 .spacer { flex: 1; }
+
+.completion-error {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  background: rgba(248, 113, 113, 0.1);
+  color: #b91c1c;
+  font-size: 0.85rem;
+  text-align: center;
+}
 </style>

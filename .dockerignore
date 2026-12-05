@@ -1,0 +1,18 @@
+.git
+.gitignore
+node_modules
+dist
+.env
+.env.*
+!.env.example
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.venv
+venv
+tests
+.vscode
+.idea
+.vercel
+*.log
+Group 8.png

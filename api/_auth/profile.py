@@ -1,34 +1,39 @@
-from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
-from .._lib.supabase import get_supabase
+from fastapi import APIRouter, Depends, HTTPException
+
 from .._lib.auth import get_current_user
+from .._lib.db import get_conn
 from .._lib.models import ProfileUpdate
 
 router = APIRouter()
 
 
 @router.get("/auth/profile")
-async def get_profile(request: Request):
-    user = await get_current_user(request)
-    supabase = get_supabase()
-
-    result = supabase.table("profiles").select("*").eq("id", user["id"]).execute()
-    return JSONResponse(result.data[0] if result.data else {})
+def get_profile(user: dict = Depends(get_current_user)):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT * FROM profiles WHERE id = %s", (user["id"],))
+        profile = cur.fetchone()
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    return profile
 
 
 @router.put("/auth/profile")
-async def update_profile(request: Request):
-    user = await get_current_user(request)
-    body = await request.json()
-    updates = ProfileUpdate(**body)
+def update_profile(updates: ProfileUpdate, user: dict = Depends(get_current_user)):
+    fields = updates.model_dump(exclude_unset=True)
+    # Only whitelisted columns from the model can reach the SQL below.
+    fields = {k: v for k, v in fields.items() if k in ("display_name", "avatar_url")}
 
-    supabase = get_supabase()
-    update_data = {k: v for k, v in updates.model_dump().items() if v is not None}
+    with get_conn() as conn, conn.cursor() as cur:
+        if fields:
+            assignments = ", ".join(f"{col} = %s" for col in fields)
+            cur.execute(
+                f"UPDATE profiles SET {assignments}, updated_at = now() WHERE id = %s RETURNING *",
+                (*fields.values(), user["id"]),
+            )
+        else:
+            cur.execute("SELECT * FROM profiles WHERE id = %s", (user["id"],))
+        profile = cur.fetchone()
 
-    result = (
-        supabase.table("profiles")
-        .update(update_data)
-        .eq("id", user["id"])
-        .execute()
-    )
-    return JSONResponse(result.data[0] if result.data else {})
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    return profile

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { supabase } from '@/lib/supabase'
+import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { useQuestionGenerator } from '@/composables/useQuestionGenerator'
 
@@ -16,6 +16,7 @@ export const useMathlympicsStore = defineStore('mathlympics', () => {
     const currentIndex = ref(0)
     const startTime = ref(null)
     const lapStart = ref(null)
+    const saveError = ref('')
 
     const { generate } = useQuestionGenerator()
 
@@ -84,32 +85,17 @@ export const useMathlympicsStore = defineStore('mathlympics', () => {
             detail: results.value,
         }
 
+        saveError.value = ''
         try {
-            const { data: { session } } = await supabase.auth.getSession()
-            const token = session?.access_token
+            const result = await api.post('/mathlympics/submit', sessionData)
 
-            const response = await fetch('/api/mathlympics/submit', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify(sessionData)
-            })
-
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => ({}))
-                throw new Error(errorData.error || 'Failed to submit session')
-            }
-            
-            const result = await response.json()
-            
             // Sync profile XP
             await authStore.fetchProfile()
-            
+
             return { new_badges: result.new_badges || [] }
         } catch (error) {
             console.error('Session submit error:', error)
+            saveError.value = `Your result couldn't be saved: ${error.message}`
             return { new_badges: [] }
         }
     }
@@ -163,6 +149,7 @@ export const useMathlympicsStore = defineStore('mathlympics', () => {
         totalTimeMs,
         avgTimeMs,
         results,
+        saveError,
         isPlaying,
         pendingNavigation,
         configure,

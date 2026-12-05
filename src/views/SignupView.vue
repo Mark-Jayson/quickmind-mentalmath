@@ -7,22 +7,21 @@
         <hr class="plasma-line" />
       </div>
 
-      <div class="social-login">
-        <QmButton variant="outline" block :loading="loading" @click="handleGoogleLogin">
-          <img src="https://www.svgrepo.com/show/475656/google-color.svg" alt="Google" class="social-icon" />
-          Sign up with Google
-        </QmButton>
-      </div>
+      <template v-if="authStore.googleClientId">
+        <div class="social-login">
+          <GoogleSignInButton
+            :client-id="authStore.googleClientId"
+            text="signup_with"
+            @credential="handleGoogleCredential"
+          />
+        </div>
 
-      <div class="divider">
-        <span>OR</span>
-      </div>
+        <div class="divider">
+          <span>OR</span>
+        </div>
+      </template>
 
-      <div v-if="success" class="success-msg">
-        <p>✓ Account created! Check your email to confirm, then <router-link to="/login" class="auth-link">sign in</router-link>.</p>
-      </div>
-
-      <form v-else @submit.prevent="handleSignup" class="auth-form">
+      <form @submit.prevent="handleSignup" class="auth-form">
         <QmInput
           id="signup-fullname"
           v-model="fullName"
@@ -50,7 +49,7 @@
           v-model="password"
           label="Password"
           type="password"
-          placeholder="Min 6 characters"
+          placeholder="Min 8 characters"
           :error="passwordError"
         />
 
@@ -69,10 +68,13 @@
 
 <script setup>
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import QmInput from '@/components/ui/QmInput.vue'
 import QmButton from '@/components/ui/QmButton.vue'
+import GoogleSignInButton from '@/components/features/GoogleSignInButton.vue'
 
+const router = useRouter()
 const authStore = useAuthStore()
 
 const fullName = ref('')
@@ -85,7 +87,6 @@ const emailError = ref('')
 const passwordError = ref('')
 const serverError = ref('')
 const loading = ref(false)
-const success = ref(false)
 
 async function handleSignup() {
   fullNameError.value = ''
@@ -94,16 +95,23 @@ async function handleSignup() {
   passwordError.value = ''
   serverError.value = ''
 
-  if (!fullName.value) { fullNameError.value = 'Full Name is required'; return }
-  if (!username.value) { usernameError.value = 'Username is required'; return }
-  if (!email.value) { emailError.value = 'Email is required'; return }
-  if (password.value.length < 6) { passwordError.value = 'Must be at least 6 characters'; return }
+  const name = fullName.value.trim()
+  const handle = username.value.trim()
+
+  if (!name) { fullNameError.value = 'Full Name is required'; return }
+  if (!handle) { usernameError.value = 'Username is required'; return }
+  if (!/^[A-Za-z0-9_.]{3,30}$/.test(handle)) {
+    usernameError.value = '3–30 characters: letters, numbers, _ or .'
+    return
+  }
+  if (!email.value.trim()) { emailError.value = 'Email is required'; return }
+  if (password.value.length < 8) { passwordError.value = 'Must be at least 8 characters'; return }
 
   loading.value = true
   try {
-    const { error } = await authStore.signUp(email.value, password.value, username.value, fullName.value)
+    const { error } = await authStore.signUp(email.value.trim(), password.value, handle, name)
     if (error) throw error
-    success.value = true
+    router.push('/dashboard')
   } catch (err) {
     serverError.value = err.message || 'Sign up failed'
   } finally {
@@ -111,15 +119,16 @@ async function handleSignup() {
   }
 }
 
-async function handleGoogleLogin() {
+async function handleGoogleCredential(credential) {
   serverError.value = ''
   loading.value = true
   try {
-    const { error } = await authStore.signInWithOAuth()
+    const { error } = await authStore.signInWithGoogle(credential)
     if (error) throw error
-    // Redirect happens automatically by Supabase
+    router.push('/dashboard')
   } catch (err) {
     serverError.value = err.message || 'Google sign up failed'
+  } finally {
     loading.value = false
   }
 }

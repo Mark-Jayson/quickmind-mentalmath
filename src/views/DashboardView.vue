@@ -70,11 +70,11 @@
           <div v-else class="activity-list">
             <div v-for="session in recentSessions" :key="session.id" class="activity-item">
               <div class="activity-main">
-                <span class="activity-cat">{{ session.category }}</span>
+                <span class="activity-cat">{{ categoryLabels[session.category] || session.category }}</span>
                 <span class="activity-acc">{{ Math.round(session.accuracy * 100) }}%</span>
               </div>
               <div class="activity-meta">
-                <span>{{ session.score }} answers</span> • <span>{{ Math.round(session.avg_time_ms / 1000) }}s avg</span>
+                <span>{{ session.score }}/{{ session.set_size }} correct</span> • <span>{{ (session.avg_time_ms / 1000).toFixed(1) }}s avg</span>
               </div>
             </div>
           </div>
@@ -113,7 +113,7 @@
 import { onMounted, computed, ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useProfileStore } from '@/stores/profile'
-import { supabase } from '@/lib/supabase'
+import { api } from '@/lib/api'
 import { Zap, Timer, BookOpen, Trophy, Activity, Award, Info, User } from 'lucide-vue-next'
 import BadgeItem from '@/components/features/BadgeItem.vue'
 import BadgesOverlay from '@/components/features/BadgesOverlay.vue'
@@ -132,31 +132,29 @@ function startEditing() {
 }
 
 async function saveProfile() {
-  if (!editedName.value) return
-  const { error } = await profileStore.updateProfile(authStore.user.id, {
-    display_name: editedName.value
-  })
+  const name = editedName.value.trim()
+  if (!name) return
+  const { data, error } = await profileStore.updateProfile({ display_name: name })
   if (!error) {
-    await authStore.fetchProfile() // Sync auth store
+    authStore.profile = data // Sync auth store (navbar / welcome text)
     isEditing.value = false
   }
 }
 
 onMounted(async () => {
   if (authStore.user) {
-    profileStore.fetchBadges(authStore.user.id)
+    profileStore.fetchBadges()
     fetchRecentSessions()
   }
 })
 
 async function fetchRecentSessions() {
-  const { data } = await supabase
-    .from('mathlympics_sessions')
-    .select('*')
-    .eq('user_id', authStore.user.id)
-    .order('played_at', { ascending: false })
-    .limit(5)
-  recentSessions.value = data || []
+  try {
+    recentSessions.value = (await api.get('/mathlympics/history?limit=5')) ?? []
+  } catch (err) {
+    console.error('Recent sessions fetch error:', err)
+    recentSessions.value = []
+  }
 }
 
 const categoryLabels = {

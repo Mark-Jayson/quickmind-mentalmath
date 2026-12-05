@@ -1,19 +1,12 @@
 from fastapi import APIRouter
-from fastapi.responses import JSONResponse
-from .._lib.supabase import get_supabase
+
+from .._lib.db import get_conn
 
 router = APIRouter()
 
 
 @router.get("/lessons")
-async def get_lessons():
-    supabase = get_supabase()
-
-    result = (
-        supabase.table("lessons")
-        .select("*")
-        .order("sort_order", desc=False)
-        .execute()
-    )
-
-    return JSONResponse(result.data)
+def get_lessons():
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT * FROM lessons ORDER BY sort_order ASC")
+        return cur.fetchall()

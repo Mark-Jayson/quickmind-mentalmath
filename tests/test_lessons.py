@@ -1,61 +1,53 @@
+def test_lessons_catalog_is_public_and_ordered(client):
+    res = client.get("/api/lessons")
+    assert res.status_code == 200
+    lessons = res.json()
+    assert len(lessons) == 10
+    assert [lesson["sort_order"] for lesson in lessons] == sorted(lesson["sort_order"] for lesson in lessons)
 
-import unittest
-from unittest.mock import MagicMock, patch, AsyncMock
-import sys
-import os
-import asyncio
 
-# Mock supabase before imports
-sys.modules["supabase"] = MagicMock()
+def test_complete_lesson_awards_badge_once(client, make_user):
+    user = make_user()
+    h = user["headers"]
 
-# Add project root to path
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+    first = client.post("/api/lessons/progress", headers=h, json={"lesson_id": "multiples_11", "quiz_score": 10})
+    assert first.status_code == 201, first.text
+    body = first.json()
+    assert body["completed"] is True
+    assert [b["id"] for b in body["new_badges"]] == ["lesson_multiples_11"]
+    assert client.get("/api/auth/profile", headers=h).json()["xp"] == 50
 
-from api.lessons.progress import complete_lesson, LessonComplete
+    # Re-taking a finished lesson used to crash (upsert conflict); now it's a no-op for badges/XP.
+    again = client.post("/api/lessons/progress", headers=h, json={"lesson_id": "multiples_11", "quiz_score": 10})
+    assert again.status_code == 201, again.text
+    assert again.json()["new_badges"] == []
+    assert client.get("/api/auth/profile", headers=h).json()["xp"] == 50
 
-class TestLessons(unittest.TestCase):
-    def setUp(self):
-        self.mock_request = MagicMock()
-        # request.json is async
-        self.mock_request.json = AsyncMock(return_value={"lesson_id": "test_lesson", "quiz_score": 100})
+    progress = client.get("/api/lessons/progress", headers=h).json()
+    assert len(progress) == 1 and progress[0]["lesson_id"] == "multiples_11"
 
-    @patch('api.lessons.progress.get_supabase')
-    @patch('api.lessons.progress.get_current_user', new_callable=AsyncMock)
-    def test_complete_lesson_awards_badge(self, mock_get_user, mock_get_supabase):
-        # Setup Mocks
-        mock_supabase = MagicMock()
-        mock_get_supabase.return_value = mock_supabase
-        
-        mock_get_user.return_value = {"id": "user_123"}
-        
-        # Create explicit chain for clarity
-        # We need mock_supabase.table to return a mock that handles calls for different tables
-        # But MagicMock returns same object by default.
-        # We can use side_effect to return specific mocks if needed, or just rely on shared mock returning expected data.
-        
-        # Shared chain approach:
-        mock_table = mock_supabase.table.return_value
-        mock_select = mock_table.select.return_value
-        mock_eq = mock_select.eq.return_value
-        mock_single = mock_eq.single.return_value
-        mock_execute = mock_single.execute.return_value
-        
-        # Set return data for 'lessons' query
-        # api logic: lesson = ...execute() -> lesson.data
-        mock_execute.data = {"badge_id": "badge_123"} 
-        # Also need execute().data for other queries to be safe (or at least not crash)
-        # For upsert: returns data list (optional usage in API)
-        mock_table.upsert.return_value.execute.return_value.data = [{"id": "progress_123"}]
-        
-        # Execute
-        response = asyncio.run(complete_lesson(self.mock_request))
 
-        # Verify
-        self.assertEqual(response.status_code, 201)
-        
-        table_calls = [c.args[0] for c in mock_supabase.table.call_args_list if c.args]
-        # table_calls should contain 'user_lesson_progress', 'lessons', 'user_badges', 'badges', 'profiles'
-        self.assertIn("user_badges", table_calls)
-        
-if __name__ == '__main__':
-    unittest.main()
+def test_unknown_lesson_is_404(client, make_user):
+    user = make_user()
+    res = client.post("/api/lessons/progress", headers=user["headers"], json={"lesson_id": "nope", "quiz_score": 10})
+    assert res.status_code == 404
+
+
+def test_completing_all_lessons_awards_scholar(client, make_user):
+    user = make_user()
+    h = user["headers"]
+    lesson_ids = [lesson["id"] for lesson in client.get("/api/lessons").json()]
+
+    awarded = []
+    for lesson_id in lesson_ids:
+        res = client.post("/api/lessons/progress", headers=h, json={"lesson_id": lesson_id, "quiz_score": 10})
+        assert res.status_code == 201, res.text
+        awarded += [b["id"] for b in res.json()["new_badges"]]
+
+    assert "milestone_all_lessons" in awarded
+    assert awarded.count("milestone_all_lessons") == 1
+    # 10 lessons x 50 XP + 500 XP scholar badge
+    assert client.get("/api/auth/profile", headers=h).json()["xp"] == 10 * 50 + 500
+
+    badges = client.get("/api/badges", headers=h).json()
+    assert len(badges) == 11

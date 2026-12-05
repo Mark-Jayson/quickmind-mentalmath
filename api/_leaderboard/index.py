@@ -1,39 +1,34 @@
-from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
-from .._lib.supabase import get_supabase
+from fastapi import APIRouter, Query
+
+from .._lib.db import get_conn
+from .._lib.models import Category
 
 router = APIRouter()
 
 
 @router.get("/leaderboard")
-async def get_leaderboard(request: Request):
-    category = request.query_params.get("category", "2x2")
-    set_size = int(request.query_params.get("set_size", "10"))
-
-    supabase = get_supabase()
-
-    result = (
-        supabase.table("mathlympics_sessions")
-        .select("score, accuracy, total_time_ms, played_at, profiles!inner(username, display_name, avatar_url)")
-        .eq("category", category)
-        .eq("set_size", set_size)
-        .order("accuracy", desc=True)
-        .order("total_time_ms", desc=False)
-        .limit(100)
-        .execute()
-    )
-
-    entries = []
-    for i, row in enumerate(result.data or []):
-        entries.append({
-            "rank": i + 1,
-            "username": row["profiles"]["username"],
-            "display_name": row["profiles"]["display_name"],
-            "avatar_url": row["profiles"]["avatar_url"],
-            "score": row["score"],
-            "accuracy": row["accuracy"],
-            "total_time_ms": row["total_time_ms"],
-            "played_at": row["played_at"],
-        })
-
-    return JSONResponse(entries)
+def get_leaderboard(
+    category: Category = Query("2x2"),
+    set_size: int = Query(10),
+):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT
+              ROW_NUMBER() OVER (ORDER BY ms.accuracy DESC, ms.total_time_ms ASC, ms.played_at ASC) AS rank,
+              p.username,
+              p.display_name,
+              p.avatar_url,
+              ms.score,
+              ms.accuracy,
+              ms.total_time_ms,
+              ms.played_at
+            FROM mathlympics_sessions ms
+            JOIN profiles p ON p.id = ms.user_id
+            WHERE ms.category = %s AND ms.set_size = %s
+            ORDER BY ms.accuracy DESC, ms.total_time_ms ASC, ms.played_at ASC
+            LIMIT 100
+            """,
+            (category, set_size),
+        )
+        return cur.fetchall()

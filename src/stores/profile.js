@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { supabase } from '@/lib/supabase'
+import { api } from '@/lib/api'
 
 export const useProfileStore = defineStore('profile', () => {
     const profile = ref(null)
@@ -12,27 +12,16 @@ export const useProfileStore = defineStore('profile', () => {
 
     async function fetchAllBadges() {
         try {
-            const { data, error } = await supabase
-                .from('badges')
-                .select('*')
-                .order('category')
-            if (error) throw error
-            allBadges.value = data ?? []
+            allBadges.value = (await api.get('/badges/all')) ?? []
         } catch (err) {
             console.error('All badges fetch error:', err)
         }
     }
 
-    async function fetchProfile(userId) {
+    async function fetchProfile() {
         loading.value = true
         try {
-            const { data, error } = await supabase
-                .from('profiles')
-                .select('*')
-                .eq('id', userId)
-                .single()
-            if (error) throw error
-            profile.value = data
+            profile.value = await api.get('/auth/profile')
         } catch (err) {
             console.error('Profile fetch error:', err)
         } finally {
@@ -40,33 +29,19 @@ export const useProfileStore = defineStore('profile', () => {
         }
     }
 
-    async function fetchBadges(userId) {
+    async function fetchBadges() {
         try {
-            const { data, error } = await supabase
-                .from('user_badges')
-                .select(`
-          earned_at,
-          badges (*)
-        `)
-                .eq('user_id', userId)
-                .order('earned_at', { ascending: false })
-            if (error) throw error
-            badges.value = data?.map(ub => ({ ...ub.badges, earned_at: ub.earned_at })) ?? []
+            // Each row is a badge plus earned_at and metadata (e.g. medal category).
+            badges.value = (await api.get('/badges')) ?? []
         } catch (err) {
             console.error('Badge fetch error:', err)
         }
     }
 
-    async function updateProfile(userId, updates) {
+    async function updateProfile(updates) {
         loading.value = true
         try {
-            const { data, error } = await supabase
-                .from('profiles')
-                .update(updates)
-                .eq('id', userId)
-                .select()
-                .single()
-            if (error) throw error
+            const data = await api.put('/auth/profile', updates)
             profile.value = data
             return { data, error: null }
         } catch (error) {
@@ -76,5 +51,10 @@ export const useProfileStore = defineStore('profile', () => {
         }
     }
 
-    return { profile, badges, allBadges, loading, xp, fetchProfile, fetchBadges, fetchAllBadges, updateProfile }
+    function reset() {
+        profile.value = null
+        badges.value = []
+    }
+
+    return { profile, badges, allBadges, loading, xp, fetchProfile, fetchBadges, fetchAllBadges, updateProfile, reset }
 })

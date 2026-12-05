@@ -126,6 +126,7 @@
           </div>
         </div>
         <hr class="plasma-line-center" />
+        <p v-if="store.saveError" class="save-error">{{ store.saveError }}</p>
       </header>
 
       <div class="results-list">
@@ -626,5 +627,15 @@ onUnmounted(() => { timer.stop() })
 .day-btn {
   min-width: 60px;
   font-weight: 700;
+}
+
+.save-error {
+  margin: 1rem auto 0;
+  max-width: 480px;
+  padding: 0.6rem 1rem;
+  border-radius: 8px;
+  background: rgba(248, 113, 113, 0.1);
+  color: #b91c1c;
+  font-size: 0.85rem;
 }
 </style>

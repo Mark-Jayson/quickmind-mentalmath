@@ -1,58 +1,36 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { supabase } from '@/lib/supabase'
+import { api } from '@/lib/api'
 
 export const useLeaderboardStore = defineStore('leaderboard', () => {
     const entries = ref([])
     const selectedCategory = ref('2x2')
     const selectedSetSize = ref(10)
     const loading = ref(false)
+    const error = ref('')
+
+    let requestId = 0
 
     async function fetchLeaderboard() {
+        const id = ++requestId
         loading.value = true
+        error.value = ''
         try {
-            const { data, error } = await supabase
-                .rpc('get_leaderboard', {
-                    p_category: selectedCategory.value,
-                    p_set_size: selectedSetSize.value,
-                })
-            if (error) throw error
-            entries.value = data ?? []
+            const params = new URLSearchParams({
+                category: selectedCategory.value,
+                set_size: String(selectedSetSize.value),
+            })
+            const data = await api.get(`/leaderboard?${params}`)
+            // Ignore responses for filters the user has already moved away from.
+            if (id === requestId) entries.value = data ?? []
         } catch (err) {
             console.error('Leaderboard fetch error:', err)
-            // Fallback: direct query
-            try {
-                const { data, error } = await supabase
-                    .from('mathlympics_sessions')
-                    .select(`
-            score,
-            accuracy,
-            total_time_ms,
-            played_at,
-            profiles!inner (username, display_name, avatar_url)
-          `)
-                    .eq('category', selectedCategory.value)
-                    .eq('set_size', selectedSetSize.value)
-                    .order('accuracy', { ascending: false })
-                    .order('total_time_ms', { ascending: true })
-                    .limit(100)
-
-                if (error) throw error
-                entries.value = (data ?? []).map((row, i) => ({
-                    rank: i + 1,
-                    username: row.profiles.username,
-                    display_name: row.profiles.display_name,
-                    avatar_url: row.profiles.avatar_url,
-                    score: row.score,
-                    accuracy: row.accuracy,
-                    total_time_ms: row.total_time_ms,
-                    played_at: row.played_at,
-                }))
-            } catch (fallbackErr) {
-                console.error('Leaderboard fallback error:', fallbackErr)
+            if (id === requestId) {
+                entries.value = []
+                error.value = err.message
             }
         } finally {
-            loading.value = false
+            if (id === requestId) loading.value = false
         }
     }
 
@@ -61,5 +39,5 @@ export const useLeaderboardStore = defineStore('leaderboard', () => {
         selectedSetSize.value = setSize
     }
 
-    return { entries, selectedCategory, selectedSetSize, loading, fetchLeaderboard, setFilters }
+    return { entries, selectedCategory, selectedSetSize, loading, error, fetchLeaderboard, setFilters }
 })

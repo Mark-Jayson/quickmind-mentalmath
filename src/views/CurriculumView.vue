@@ -92,7 +92,7 @@ const categories = computed(() => {
 onMounted(async () => {
     await store.fetchLessons()
     if (authStore.user) {
-        await store.fetchProgress(authStore.user.id)
+        await store.fetchProgress()
     }
 })
 </script>

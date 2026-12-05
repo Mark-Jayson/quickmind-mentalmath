@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { supabase } from '@/lib/supabase'
+import { api } from '@/lib/api'
 
 export const useLessonsStore = defineStore('lessons', () => {
     const lessons = ref([])
@@ -23,12 +23,7 @@ export const useLessonsStore = defineStore('lessons', () => {
     async function fetchLessons() {
         loading.value = true
         try {
-            const { data, error } = await supabase
-                .from('lessons')
-                .select('*')
-                .order('sort_order', { ascending: true })
-            if (error) throw error
-            lessons.value = data ?? []
+            lessons.value = (await api.get('/lessons')) ?? []
         } catch (err) {
             console.error('Lesson fetch error:', err)
         } finally {
@@ -36,13 +31,9 @@ export const useLessonsStore = defineStore('lessons', () => {
         }
     }
 
-    async function fetchProgress(userId) {
+    async function fetchProgress() {
         try {
-            const { data, error } = await supabase
-                .from('user_lesson_progress')
-                .select('*')
-                .eq('user_id', userId)
-            if (error) throw error
+            const data = await api.get('/lessons/progress')
             const map = {}
             for (const p of data ?? []) {
                 map[p.lesson_id] = p
@@ -53,37 +44,17 @@ export const useLessonsStore = defineStore('lessons', () => {
         }
     }
 
-    async function markComplete(userId, lessonId, quizScore) {
+    async function markComplete(lessonId, quizScore) {
         try {
-            const { data: { session } } = await supabase.auth.getSession()
-            const token = session?.access_token
-
-            const response = await fetch('/api/lessons/progress', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    lesson_id: lessonId,
-                    quiz_score: quizScore
-                })
+            const result = await api.post('/lessons/progress', {
+                lesson_id: lessonId,
+                quiz_score: quizScore,
             })
 
-            if (!response.ok) throw new Error('Failed to complete lesson')
-            
-            const result = await response.json()
-            
-            // Update local progress state
-            progress.value[lessonId] = {
-                user_id: userId,
-                lesson_id: lessonId,
-                completed: true,
-                quiz_score: quizScore,
-                completed_at: new Date().toISOString()
-            }
+            const { new_badges: newBadges = [], ...row } = result
+            progress.value[lessonId] = row
 
-            return { data: result, error: null, new_badges: result.new_badges || [] }
+            return { data: result, error: null, new_badges: newBadges }
         } catch (error) {
             console.error('Lesson completion error:', error)
             return { data: null, error, new_badges: [] }

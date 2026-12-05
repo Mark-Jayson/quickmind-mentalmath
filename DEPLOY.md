@@ -1,48 +1,107 @@
-# Deploying to Vercel
+# Deploying Quickmind (Railway + Neon)
 
-## 1. Prerequisites
-- Create a Vercel account.
-- Install Vercel CLI: `npm i -g vercel`
-- Login: `vercel login`
+Quickmind runs as **one Railway service**: a FastAPI backend that also serves the
+built Vue frontend. Data lives in a **Neon** Postgres database. Auth (email/password,
+plus optional Google sign-in) is handled by the API with signed JWT sessions.
 
-## 2. Environment Variables
-In your Vercel Project Settings > Environment Variables, add the following based on your Supabase project:
-
-**Frontend (Client-side):**
-- `VITE_SUPABASE_URL`: Your Supabase URL
-- `VITE_SUPABASE_ANON_KEY`: Your Supabase Anon Key
-
-**Backend (Serverless Functions - Optional):**
-- `SUPABASE_URL`: Same as above
-- `SUPABASE_KEY`: Same as above (or Service Role Key if needing higher privileges)
-
-## 3. Deployment Methods
-
-### Option A: Automatic Git Deployment (CI/CD) - Recommended
-This method automatically deploys your site whenever you push changes to your Git repository.
-
-1.  Push your code to a Git provider (GitHub, GitLab, or Bitbucket).
-2.  Go to the [Vercel Dashboard](https://vercel.com/dashboard) and click **Add New... > Project**.
-3.  Select your Git provider and import the `mental-math` repository.
-4.  Vercel will detect correct settings automatically. Just add your Environment Variables (Step 2) during the import process.
-5.  Click **Deploy**.
-
-Now, every time you run `git push`, Vercel will automatically obtain the changes and deploy them!
-- Pushes to `main` branch = **Production Deployment**
-- Pushes to other branches = **Preview Deployment**
-
-### Option B: Manual CLI Deployment
-Use this if you don't want to connect a Git repository or need to deploy a specific local version manually.
-
-```bash
-# For Preview Deployment (test changes)
-npx vercel
-
-# For Production Deployment (live site)
-npx vercel --prod
+```
+Browser ──► Railway service (Docker)
+              ├─ /api/*  → FastAPI (api/)
+              └─ /*      → built Vue app (dist/)
+                     │
+                     ▼
+              Neon Postgres (DATABASE_URL)
 ```
 
-v2. Follow the prompts. Vercel will auto-detect the Vite project and build settings. Use the default settings (Output Directory: `dist`).
+## 1. Create the Neon database
 
-## 4. Verification
-Once deployed, verify that the application loads and fetches data correctly. The `/api` rewrites are configured in `vercel.json` to handle any backend requests if needed.
+1. In the [Neon console](https://console.neon.tech), create a project (pick a region close to your Railway region).
+2. Click **Connect**, keep **Connection pooling** enabled, and copy the connection string. It looks like:
+   `postgresql://USER:PASSWORD@ep-xxxx-pooler.REGION.aws.neon.tech/neondb?sslmode=require&channel_binding=require`
+
+You don't need to run any SQL by hand. The schema and the badge/lesson catalog are applied
+automatically on every deploy (see step 3).
+
+## 2. Create the Railway service
+
+1. Push this repo to GitHub.
+2. In [Railway](https://railway.com), choose **New Project → Deploy from GitHub repo** and pick this repo.
+   Railway reads `railway.json` and builds with the `Dockerfile`.
+3. Open the service → **Variables** and add:
+
+   | Variable | Value |
+   |---|---|
+   | `DATABASE_URL` | The Neon connection string from step 1 |
+   | `JWT_SECRET` | A long random string. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+   | `GOOGLE_CLIENT_ID` | *(optional)* Enables "Sign in with Google" (see step 4) |
+   | `JWT_EXPIRES_DAYS` | *(optional)* Login lifetime in days, default `7` |
+
+4. **Settings → Networking → Generate Domain** to get a public URL.
+
+## 3. What happens on each deploy
+
+- **Build:** the Dockerfile builds the Vue app (`npm run build`) and installs the Python deps.
+- **Pre-deploy:** `python -m api.init_db` applies `sql/schema.sql` and `sql/seed.sql`.
+  Both are idempotent, so they're safe to run every time.
+- **Start:** `uvicorn api.index:app` listens on Railway's `$PORT`.
+- **Health check:** Railway waits for `GET /api/health` to return 200 before switching traffic.
+
+## 4. (Optional) Google sign-in
+
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an
+   **OAuth client ID** of type **Web application**.
+2. Under **Authorized JavaScript origins**, add your Railway URL (e.g. `https://quickmind-production.up.railway.app`)
+   and `http://localhost:5173` / `http://localhost:8000` for local testing.
+3. Set `GOOGLE_CLIENT_ID` on Railway and redeploy. The Google button appears automatically
+   on the Sign In / Sign Up pages. When the variable isn't set, the button is hidden.
+
+A Google sign-in whose email matches an existing email/password account is linked to that account.
+
+---
+
+## Local development
+
+Requirements: Node 20+ and Python 3.11+.
+
+```bash
+# 1. Install dependencies
+npm install
+python -m venv .venv
+.venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
+pip install -r requirements-dev.txt
+
+# 2. Configure: copy .env.example to .env, then fill in DATABASE_URL and JWT_SECRET.
+#    Tip: create a separate Neon *branch* for development so you don't touch production data.
+
+# 3. Create tables + seed data
+python -m api.init_db
+
+# 4. Run the API (terminal 1)
+uvicorn api.index:app --reload --port 8000
+
+# 5. Run the frontend with hot reload (terminal 2). Vite proxies /api to port 8000.
+npm run dev
+```
+
+To try the production setup locally, run `npm run build` and then open `http://localhost:8000`.
+FastAPI serves the built `dist/` folder itself.
+
+Interactive API docs are at `/api/docs`.
+
+## Tests
+
+The tests run the real API against a real Postgres database. **Use a throwaway database,
+because the tests truncate all user data.** A Neon branch works well:
+
+```bash
+# PowerShell: $env:TEST_DATABASE_URL="postgresql://..."
+TEST_DATABASE_URL="postgresql://...your-test-branch..." pytest
+```
+
+Without `TEST_DATABASE_URL` the tests are skipped.
+
+## Notes
+
+- Users and progress from the old Supabase project are **not** migrated. Everyone signs up fresh.
+- Mathlympics scores are computed in the browser and trusted by the API, so a determined user
+  could submit fake scores to the leaderboard.

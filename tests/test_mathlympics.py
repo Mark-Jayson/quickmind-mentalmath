@@ -1,82 +1,102 @@
+def session(**overrides):
+    data = {
+        "category": "2x1",
+        "set_size": 40,
+        "score": 40,
+        "accuracy": 1.0,
+        "total_time_ms": 60_000,
+        "avg_time_ms": 1_500,
+        "detail": [{"question": "47 × 8", "correctAnswer": 376, "userAnswer": 376, "isCorrect": True, "timeMs": 1500}],
+    }
+    data.update(overrides)
+    return data
 
-import unittest
-from unittest.mock import MagicMock, patch
-import sys
-import os
-import asyncio
 
-# Mock supabase before importing modules that need it
-sys.modules["supabase"] = MagicMock()
+def test_first_perfect_marathon_session_awards_badges(client, make_user):
+    user = make_user()
+    h = user["headers"]
 
-# Add project root to path
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+    res = client.post("/api/mathlympics/submit", headers=h, json=session())
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["category"] == "2x1" and body["score"] == 40
 
-from api.mathlympics.submit import check_milestones, SessionSubmit
+    ids = {b["id"] for b in body["new_badges"]}
+    assert ids == {
+        "mathlympics_first_session",
+        "mathlympics_2x1_perfect",
+        "mathlympics_speed_demon",
+        "mathlympics_40_set",
+        "medal_gold",
+    }
+    medal = next(b for b in body["new_badges"] if b["id"] == "medal_gold")
+    assert medal["metadata"] == {"category": "2x1"}
 
-class TestMathlympics(unittest.TestCase):
-    def setUp(self):
-        self.mock_supabase = MagicMock()
-        self.user_id = "test_user"
+    # 10 + 10 + 50 + 50 + 200
+    assert client.get("/api/auth/profile", headers=h).json()["xp"] == 320
 
-    def test_check_milestones_first_session(self):
-        # Setup
-        session = SessionSubmit(
-            category="2x1",
-            set_size=10,
-            score=10,
-            accuracy=1.0, 
-            total_time_ms=10000,
-            avg_time_ms=1000,
-            detail=[]
-        )
+    # Same achievements again: nothing new, XP unchanged.
+    again = client.post("/api/mathlympics/submit", headers=h, json=session())
+    assert again.status_code == 201
+    assert again.json()["new_badges"] == []
+    assert client.get("/api/auth/profile", headers=h).json()["xp"] == 320
 
-        # Mock DB responses
-        self.mock_supabase.table().select().eq().execute.return_value.count = 1
-        self.mock_supabase.table().select().eq().single().execute.return_value.data = {"xp_reward": 10}
-        self.mock_supabase.table().select().eq().single().execute.return_value.data = {"xp": 100}
+    # Medal metadata is returned so the dashboard can show the category.
+    earned = client.get("/api/badges", headers=h).json()
+    gold = [b for b in earned if b["id"] == "medal_gold"]
+    assert len(gold) == 1 and gold[0]["metadata"] == {"category": "2x1"}
 
-        # Execute async function
-        asyncio.run(check_milestones(self.mock_supabase, self.user_id, session))
 
-        # Verify
-        calls = self.mock_supabase.table().insert.call_args_list
-        badge_ids = []
-        for call in calls:
-            arg = call[0][0] 
-            if 'badge_id' in arg:
-                badge_ids.append(arg['badge_id'])
-                
-        self.assertIn('mathlympics_first_session', badge_ids)
-        self.assertIn('mathlympics_2x1_perfect', badge_ids)
-        self.assertIn('mathlympics_speed_demon', badge_ids)
-        self.assertNotIn('mathlympics_40_set', badge_ids)
+def test_medal_per_category(client, make_user):
+    user = make_user()
+    h = user["headers"]
+    client.post("/api/mathlympics/submit", headers=h, json=session(category="2x1"))
+    res = client.post("/api/mathlympics/submit", headers=h, json=session(category="squaring"))
+    golds = [b for b in res.json()["new_badges"] if b["id"] == "medal_gold"]
+    assert golds and golds[0]["metadata"] == {"category": "squaring"}
 
-    def test_check_milestones_marathon(self):
-        # Setup
-        session = SessionSubmit(
-            category="2x1",
-            set_size=40,
-            score=40,
-            accuracy=0.9,
-            total_time_ms=60000,
-            avg_time_ms=1500,
-            detail=[]
-        )
 
-        # Mock DB responses
-        self.mock_supabase.table().select().eq().execute.return_value.count = 2 
-        self.mock_supabase.table().select().eq().single().execute.return_value.data = {"xp_reward": 50}
-        self.mock_supabase.table().select().eq().single().execute.return_value.data = {"xp": 100}
+def test_imperfect_slow_session(client, make_user):
+    user = make_user()
+    res = client.post(
+        "/api/mathlympics/submit",
+        headers=user["headers"],
+        json=session(set_size=10, score=7, accuracy=0.7, total_time_ms=90_000, avg_time_ms=9_000),
+    )
+    ids = {b["id"] for b in res.json()["new_badges"]}
+    assert "mathlympics_2x1_perfect" not in ids
+    assert "mathlympics_speed_demon" not in ids
+    assert "mathlympics_40_set" not in ids
+    assert "mathlympics_first_session" in ids
 
-        # Execute
-        asyncio.run(check_milestones(self.mock_supabase, self.user_id, session))
 
-        # Verify
-        calls = self.mock_supabase.table().insert.call_args_list
-        badge_ids = [call[0][0]['badge_id'] for call in calls if 'badge_id' in call[0][0]]
-        
-        self.assertIn('mathlympics_40_set', badge_ids)
-        self.assertNotIn('mathlympics_first_session', badge_ids)
+def test_submit_validation(client, make_user):
+    h = make_user()["headers"]
+    assert client.post("/api/mathlympics/submit", headers=h, json=session(category="5x5")).status_code == 422
+    assert client.post("/api/mathlympics/submit", headers=h, json=session(set_size=15)).status_code == 422
+    assert client.post("/api/mathlympics/submit", headers=h, json=session(accuracy=1.5)).status_code == 422
+    assert client.post("/api/mathlympics/submit", headers=h, json=session(set_size=10, score=11)).status_code == 422
 
-if __name__ == '__main__':
-    unittest.main()
+
+def test_leaderboard_and_history(client, make_user):
+    fast = make_user(username="fast")
+    slow = make_user(username="slow")
+
+    client.post("/api/mathlympics/submit", headers=slow["headers"], json=session(set_size=10, score=10, total_time_ms=50_000))
+    client.post("/api/mathlympics/submit", headers=fast["headers"], json=session(set_size=10, score=10, total_time_ms=20_000))
+    client.post(
+        "/api/mathlympics/submit",
+        headers=fast["headers"],
+        json=session(set_size=10, score=8, accuracy=0.8, total_time_ms=5_000),
+    )
+
+    board = client.get("/api/leaderboard", params={"category": "2x1", "set_size": 10}).json()
+    assert [(e["rank"], e["username"]) for e in board] == [(1, "fast"), (2, "slow"), (3, "fast")]
+
+    # Different filter -> empty
+    assert client.get("/api/leaderboard", params={"category": "2x2", "set_size": 10}).json() == []
+    assert client.get("/api/leaderboard", params={"category": "bogus"}).status_code == 422
+
+    history = client.get("/api/mathlympics/history", params={"limit": 5}, headers=fast["headers"]).json()
+    assert len(history) == 2
+    assert history[0]["played_at"] >= history[1]["played_at"]

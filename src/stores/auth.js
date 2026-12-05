@@ -1,50 +1,61 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { supabase } from '@/lib/supabase'
+import { api, getToken, setToken } from '@/lib/api'
+import { useProfileStore } from '@/stores/profile'
+import { useLessonsStore } from '@/stores/lessons'
 
 export const useAuthStore = defineStore('auth', () => {
     const user = ref(null)
     const profile = ref(null)
     const loading = ref(false)
     const initialized = ref(false)
+    const googleClientId = ref(null)
 
     const isAuthenticated = computed(() => !!user.value)
 
-    async function init() {
+    let initPromise = null
+
+    function init() {
+        // Router guards may call this concurrently; only run once.
+        if (!initPromise) initPromise = doInit()
+        return initPromise
+    }
+
+    async function doInit() {
+        const configPromise = api.get('/config')
+            .then(cfg => { googleClientId.value = cfg?.google_client_id || null })
+            .catch(() => { googleClientId.value = null })
+
         try {
-            const { data: { session } } = await supabase.auth.getSession()
-            user.value = session?.user ?? null
-            if (user.value) {
-                await fetchProfile()
+            if (getToken()) {
+                const data = await api.get('/auth/me')
+                user.value = data.user
+                profile.value = data.profile
             }
         } catch (err) {
-            console.error('Auth init error:', err)
+            // Expired/invalid token or deleted account: start signed out.
+            if (err.status === 401) setToken(null)
+            else console.error('Auth init error:', err)
+            user.value = null
+            profile.value = null
         } finally {
+            await configPromise
             initialized.value = true
         }
+    }
 
-        supabase.auth.onAuthStateChange((_event, session) => {
-            user.value = session?.user ?? null
-            if (user.value) {
-                fetchProfile()
-            } else {
-                profile.value = null
-            }
-        })
+    function applySession(data) {
+        setToken(data.token)
+        user.value = data.user
+        profile.value = data.profile
     }
 
     async function fetchProfile() {
         if (!user.value) return
         try {
-            const { data, error } = await supabase
-                .from('profiles')
-                .select('*')
-                .eq('id', user.value.id)
-                .single()
-
-            if (error) throw error
-            profile.value = data
+            profile.value = await api.get('/auth/profile')
         } catch (err) {
+            if (err.status === 401) clearSession()
             console.error('Profile fetch error:', err)
         }
     }
@@ -52,18 +63,13 @@ export const useAuthStore = defineStore('auth', () => {
     async function signUp(email, password, username, displayName) {
         loading.value = true
         try {
-            const { data, error } = await supabase.auth.signUp({
+            const data = await api.post('/auth/signup', {
                 email,
                 password,
-                options: {
-                    data: { 
-                        username,
-                        display_name: displayName
-                    },
-                    emailRedirectTo: window.location.origin
-                }
+                username,
+                display_name: displayName,
             })
-            if (error) throw error
+            applySession(data)
             return { data, error: null }
         } catch (error) {
             return { data: null, error }
@@ -75,54 +81,44 @@ export const useAuthStore = defineStore('auth', () => {
     async function signIn(email, password) {
         loading.value = true
         try {
-            const { data, error } = await supabase.auth.signInWithPassword({
-                email,
-                password,
-            })
-            if (error) throw error
-
-            // Explicitly set user state immediately to avoid race conditions with router guards
-            if (data.session) {
-                user.value = data.session.user
-                await fetchProfile()
-            }
-
+            const data = await api.post('/auth/login', { email, password })
+            applySession(data)
             return { data, error: null }
         } catch (error) {
             return { data: null, error }
         } finally {
             loading.value = false
         }
+    }
+
+    async function signInWithGoogle(credential) {
+        loading.value = true
+        try {
+            const data = await api.post('/auth/google', { credential })
+            applySession(data)
+            return { data, error: null }
+        } catch (error) {
+            return { data: null, error }
+        } finally {
+            loading.value = false
+        }
+    }
+
+    function clearSession() {
+        setToken(null)
+        user.value = null
+        profile.value = null
     }
 
     async function signOut() {
-        loading.value = true
+        clearSession()
+        // Don't leak the previous user's data to the next sign-in on this tab.
+        useProfileStore().reset()
+        useLessonsStore().progress = {}
         try {
-            await supabase.auth.signOut()
-            user.value = null
-            profile.value = null
-        } catch (error) {
-            console.error('Sign out error:', error)
-        } finally {
-            loading.value = false
-        }
-    }
-
-    async function signInWithOAuth() {
-        loading.value = true
-        try {
-            const { data, error } = await supabase.auth.signInWithOAuth({
-                provider: 'google',
-                options: {
-                    redirectTo: window.location.origin
-                }
-            })
-            if (error) throw error
-            return { data, error: null }
-        } catch (error) {
-            return { data: null, error }
-        } finally {
-            loading.value = false
+            window.google?.accounts?.id?.disableAutoSelect()
+        } catch {
+            // Google script not loaded — nothing to do.
         }
     }
 
@@ -131,12 +127,13 @@ export const useAuthStore = defineStore('auth', () => {
         profile,
         loading,
         initialized,
+        googleClientId,
         isAuthenticated,
         init,
         fetchProfile,
         signUp,
         signIn,
-        signInWithOAuth,
+        signInWithGoogle,
         signOut,
     }
 })
