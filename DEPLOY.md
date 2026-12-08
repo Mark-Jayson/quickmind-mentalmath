@@ -19,8 +19,8 @@ Browser ──► Railway service (Docker)
 2. Click **Connect**, keep **Connection pooling** enabled, and copy the connection string. It looks like:
    `postgresql://USER:PASSWORD@ep-xxxx-pooler.REGION.aws.neon.tech/neondb?sslmode=require&channel_binding=require`
 
-You don't need to run any SQL by hand. The schema and the badge/lesson catalog are applied
-automatically on every deploy (see step 3).
+You don't need to run any SQL by hand. The app creates its tables and loads the badge/lesson
+catalog itself every time it starts (see step 3).
 
 ## 2. Create the Railway service
 
@@ -41,10 +41,23 @@ automatically on every deploy (see step 3).
 ## 3. What happens on each deploy
 
 - **Build:** the Dockerfile builds the Vue app (`npm run build`) and installs the Python deps.
-- **Pre-deploy:** `python -m api.init_db` applies `sql/schema.sql` and `sql/seed.sql`.
-  Both are idempotent, so they're safe to run every time.
-- **Start:** `uvicorn api.index:app` listens on Railway's `$PORT`.
+- **Start:** `uvicorn api.index:app` listens on Railway's `$PORT`. On startup it applies
+  `sql/schema.sql` and `sql/seed.sql`. Both are idempotent, so this is safe on every restart.
+  If the database can't be reached, the service fails to start and the **Deploy Logs**
+  say why, instead of the site loading with broken signups.
 - **Health check:** Railway waits for `GET /api/health` to return 200 before switching traffic.
+  If your service ignores `railway.json` (Railway has deprecated it for new services), you can
+  set this under **Settings → Deploy → Healthcheck Path**. It's optional.
+
+### Troubleshooting
+
+Open the service → **Deployments** → latest deployment → **Deploy Logs**.
+
+| Symptom | Fix |
+|---|---|
+| `Could not connect to / set up the database` | `DATABASE_URL` is wrong. Paste just the `postgresql://...` string from Neon → Connect, not the `psql ...` command. |
+| `JWT_SECRET is not set` | Add the `JWT_SECRET` variable. |
+| Site shows "Can't reach the database right now" | Neon is unreachable or the project is suspended. Check the Neon console. |
 
 ## 4. (Optional) Google sign-in
 
@@ -73,13 +86,10 @@ pip install -r requirements-dev.txt
 # 2. Configure: copy .env.example to .env, then fill in DATABASE_URL and JWT_SECRET.
 #    Tip: create a separate Neon *branch* for development so you don't touch production data.
 
-# 3. Create tables + seed data
-python -m api.init_db
-
-# 4. Run the API (terminal 1)
+# 3. Run the API (terminal 1). It creates the tables + seed data on startup.
 uvicorn api.index:app --reload --port 8000
 
-# 5. Run the frontend with hot reload (terminal 2). Vite proxies /api to port 8000.
+# 4. Run the frontend with hot reload (terminal 2). Vite proxies /api to port 8000.
 npm run dev
 ```
 

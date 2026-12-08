@@ -9,11 +9,20 @@ _pool: ConnectionPool | None = None
 
 
 def get_database_url() -> str:
-    url = os.environ.get("DATABASE_URL")
+    url = (os.environ.get("DATABASE_URL") or "").strip()
+    # Tolerate common copy/paste slips from Neon's "Connect" dialog:
+    # a leading `psql ` and surrounding quotes.
+    if url.lower().startswith("psql "):
+        url = url[5:].strip()
+    url = url.strip("'\"").strip()
     if not url:
         raise RuntimeError(
             "DATABASE_URL is not set. Use your Neon connection string, e.g. "
             "postgresql://user:password@ep-xxx-pooler.region.aws.neon.tech/neondb?sslmode=require"
+        )
+    if not url.startswith(("postgresql://", "postgres://")):
+        raise RuntimeError(
+            "DATABASE_URL must start with postgresql:// (copy the connection string from Neon > Connect)."
         )
     return url
 

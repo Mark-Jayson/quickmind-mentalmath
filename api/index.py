@@ -8,10 +8,16 @@ from dotenv import load_dotenv
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
 
-from fastapi import FastAPI, HTTPException  # noqa: E402
+import logging  # noqa: E402
+
+from fastapi import FastAPI, HTTPException, Request  # noqa: E402
+from fastapi.concurrency import run_in_threadpool  # noqa: E402
 from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
-from fastapi.responses import FileResponse  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
+from psycopg import OperationalError  # noqa: E402
+from psycopg import errors as pg_errors  # noqa: E402
+from psycopg_pool import PoolTimeout  # noqa: E402
 
 from ._auth.profile import router as profile_router  # noqa: E402
 from ._auth.routes import router as auth_router  # noqa: E402
@@ -23,11 +29,31 @@ from ._lib.auth import check_config, google_client_id  # noqa: E402
 from ._lib.db import close_pool, open_pool  # noqa: E402
 from ._mathlympics.history import router as mathlympics_history_router  # noqa: E402
 from ._mathlympics.submit import router as mathlympics_submit_router  # noqa: E402
+from .init_db import apply_schema  # noqa: E402
+
+# uvicorn configures this logger, so messages show up in Railway's deploy logs.
+logger = logging.getLogger("uvicorn.error")
+
+
+def _auto_migrate_enabled() -> bool:
+    return os.environ.get("AUTO_MIGRATE", "true").strip().lower() not in ("0", "false", "no", "off")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     check_config()
+    if _auto_migrate_enabled():
+        # Create/upgrade tables on boot so a fresh database works without a manual step.
+        try:
+            await run_in_threadpool(apply_schema, None, False)
+            logger.info("Database schema is up to date.")
+        except Exception as exc:
+            logger.error(
+                "Could not connect to / set up the database: %s. "
+                "Check the DATABASE_URL variable (Neon > Connect > connection string).",
+                exc,
+            )
+            raise
     open_pool()
     yield
     close_pool()
@@ -35,6 +61,38 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Quickmind API", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+
+# ── Error handling: log the cause, return a readable JSON message ─────────────
+
+@app.exception_handler(PoolTimeout)
+@app.exception_handler(OperationalError)
+async def database_unavailable(request: Request, exc: Exception):
+    logger.error("Database unavailable during %s %s: %r", request.method, request.url.path, exc)
+    return JSONResponse(
+        {"detail": "Can't reach the database right now. Please try again in a moment."},
+        status_code=503,
+    )
+
+
+@app.exception_handler(pg_errors.UndefinedTable)
+async def database_not_initialized(request: Request, exc: Exception):
+    logger.error(
+        "Database tables are missing (%s). Restart the service or run `python -m api.init_db`.", exc
+    )
+    return JSONResponse(
+        {"detail": "The database isn't set up yet. Please try again shortly."},
+        status_code=503,
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception):
+    # Starlette re-raises after this, so uvicorn still logs the full traceback.
+    return JSONResponse(
+        {"detail": "Something went wrong on our side. Please try again."},
+        status_code=500,
+    )
 
 # Note: /lessons/progress must be registered before any /lessons/{id}-style route.
 for r in (
