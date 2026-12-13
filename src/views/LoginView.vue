@@ -39,6 +39,10 @@
           :error="passwordError"
         />
 
+        <router-link v-if="authStore.emailEnabled" to="/forgot-password" class="auth-link forgot-link">
+          Forgot your password?
+        </router-link>
+
         <p v-if="serverError" class="server-error">{{ serverError }}</p>
 
         <QmButton type="submit" variant="primary" block :loading="loading">Sign In</QmButton>
@@ -179,6 +183,12 @@ function goToRedirect() {
 
 .auth-link:hover {
   text-decoration: underline;
+}
+
+.forgot-link {
+  align-self: flex-end;
+  font-size: 0.82rem;
+  margin-top: -0.5rem;
 }
 
 .social-login {

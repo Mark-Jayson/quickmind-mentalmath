@@ -27,6 +27,7 @@ import psycopg  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from api import init_db  # noqa: E402
+from api._lib import ratelimit  # noqa: E402
 from api.index import app  # noqa: E402
 
 
@@ -44,9 +45,12 @@ def database():
 def clean_tables(database):
     with psycopg.connect(TEST_DATABASE_URL) as conn:
         conn.execute(
-            "TRUNCATE users, profiles, user_badges, user_lesson_progress, mathlympics_sessions CASCADE"
+            "TRUNCATE users, profiles, user_badges, user_lesson_progress, mathlympics_sessions,"
+            " mathlympics_games, auth_tokens CASCADE"
         )
+    ratelimit.reset()
     yield
+
 
 
 @pytest.fixture(scope="session")

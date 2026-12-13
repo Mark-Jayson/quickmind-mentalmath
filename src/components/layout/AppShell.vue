@@ -4,6 +4,7 @@
     <main :class="['app-content', { 'app-content--fullscreen': isFullscreen }]">
       <slot />
     </main>
+    <SiteFooter v-if="!isFullscreen" />
   </div>
 </template>
 
@@ -11,6 +12,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import NavBar from './NavBar.vue'
+import SiteFooter from './SiteFooter.vue'
 import { useMathlympicsStore } from '@/stores/mathlympics'
 
 const route = useRoute()

@@ -1,0 +1,128 @@
+/* Shared layout for the sign-in style pages (forgot/reset password,
+   email verification). Login and Signup keep their own scoped copies. */
+.acct-page {
+  min-height: calc(100vh - 64px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1.5rem;
+  background: var(--color-workshop-alt);
+}
+
+.acct-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--color-workshop);
+  border: 1px solid var(--color-border-light);
+  border-radius: 12px;
+  padding: 2.5rem;
+  box-shadow: var(--shadow-elevation-3);
+}
+
+@media (max-width: 480px) {
+  .acct-card { padding: 1.75rem 1.25rem; }
+}
+
+.acct-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--color-plasma);
+  margin-bottom: 0.5rem;
+}
+
+.acct-card h1 { font-size: 1.75rem; margin-bottom: 0.5rem; }
+
+.acct-lead {
+  color: var(--color-subtext);
+  font-size: 0.95rem;
+  line-height: 1.6;
+  margin-bottom: 1.5rem;
+}
+
+.acct-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.acct-error,
+.acct-success {
+  font-size: 0.88rem;
+  line-height: 1.5;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+}
+
+.acct-error {
+  color: var(--color-error);
+  background: rgba(248, 113, 113, 0.08);
+}
+
+.acct-success {
+  color: var(--color-plasma-dim);
+  background: var(--color-plasma-soft);
+  border: 1px solid rgba(107, 191, 142, 0.3);
+}
+
+.acct-footer {
+  margin-top: 1.5rem;
+  text-align: center;
+  font-size: 0.88rem;
+  color: var(--color-subtext);
+}
+
+.acct-link {
+  color: var(--color-plasma);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.acct-link:hover { text-decoration: underline; }
+
+.acct-check {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--color-charcoal);
+  cursor: pointer;
+}
+
+.acct-check input {
+  margin-top: 0.2rem;
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--color-plasma);
+  flex-shrink: 0;
+}
+
+.acct-select {
+  width: 100%;
+  padding: 0.75rem 0.9rem;
+  font-size: 1rem;
+  border: 1px solid var(--color-border-light);
+  border-radius: 8px;
+  background: var(--color-workshop);
+  color: var(--color-charcoal);
+}
+
+.acct-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-subtext);
+  margin-bottom: 0.4rem;
+}
+
+.acct-note {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  padding: 0.85rem 1rem;
+  border-radius: 8px;
+  background: var(--color-workshop-alt);
+  color: var(--color-charcoal);
+}

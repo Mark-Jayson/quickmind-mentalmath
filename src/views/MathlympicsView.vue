@@ -1,7 +1,7 @@
 <template>
   <div class="mathlympics">
     <!-- IDLE / CONFIG STATE -->
-    <div v-if="store.state === 'idle' || store.state === 'configuring'" class="config-page">
+    <div v-if="['idle', 'configuring', 'starting'].includes(store.state)" class="config-page">
       <header class="config-header">
         <p class="config-tag">MATHLYMPICS</p>
         <h1>Ready to compete?</h1>
@@ -42,10 +42,11 @@
       </div>
 
       <div class="config-start">
-        <QmButton variant="primary" size="lg" @click="startGame">
+        <QmButton variant="primary" size="lg" :loading="store.state === 'starting'" @click="startGame">
           <component :is="Play" :size="18" />
           Start Challenge
         </QmButton>
+        <p v-if="store.startError" class="save-error">{{ store.startError }}</p>
       </div>
     </div>
 
@@ -72,7 +73,7 @@
           <div class="question-display">{{ store.currentQuestion?.display }}</div>
         </div>
 
-        <div v-if="selectedCategory === 'day_of_week'" class="day-options">
+        <div v-if="store.currentQuestion?.text" class="day-options">
           <QmButton
             v-for="day in ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']"
             :key="day"
@@ -88,11 +89,14 @@
           <input
             ref="answerInput"
             v-model="currentAnswer"
-            type="number"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            autocomplete="off"
+            aria-label="Your answer"
             class="answer-input"
             placeholder="?"
             autofocus
-            @keydown.enter="() => submitAnswer()"
           />
           <QmButton type="submit" variant="primary" size="lg">
             <component :is="ArrowRight" :size="18" />
@@ -104,7 +108,21 @@
     <!-- REVIEWING STATE -->
     <div v-else-if="store.state === 'reviewing'" class="review-page">
       <!-- ... existing review content ... -->
-      <header class="review-header">
+      <header v-if="store.saving" class="review-header">
+        <p class="review-tag">RESULTS</p>
+        <p class="checking">Checking your answers…</p>
+      </header>
+
+      <header v-else-if="!store.result" class="review-header">
+        <p class="review-tag">RESULTS</p>
+        <p class="save-error">{{ store.saveError || 'Your answers were not checked.' }}</p>
+        <QmButton variant="primary" @click="retrySave">
+          <component :is="RotateCcw" :size="16" />
+          Try Again
+        </QmButton>
+      </header>
+
+      <header v-else class="review-header">
         <p class="review-tag">RESULTS</p>
         <h1 class="review-score">
           <span class="score-number">{{ store.score }}</span>
@@ -126,7 +144,6 @@
           </div>
         </div>
         <hr class="plasma-line-center" />
-        <p v-if="store.saveError" class="save-error">{{ store.saveError }}</p>
       </header>
 
       <div class="results-list">
@@ -236,9 +253,10 @@ watch(selectedCategory, (newCat) => {
   }
 })
 
-function startGame() {
+async function startGame() {
+  if (store.state === 'starting') return
   store.configure(selectedCategory.value, selectedSize.value)
-  store.startGame()
+  if (!(await store.startGame())) return
   categoryLabel.value = categoryLabels[selectedCategory.value]
   timer.reset()
   timer.start()
@@ -250,8 +268,9 @@ function submitAnswer(val) {
   
   if (answerToSubmit === undefined) {
     // Input submission
-    if (currentAnswer.value === '') return
-    answerToSubmit = parseInt(currentAnswer.value, 10)
+    const digits = currentAnswer.value.replace(/[^0-9]/g, '')
+    if (digits === '') return
+    answerToSubmit = parseInt(digits, 10)
   }
 
   store.submitAnswer(answerToSubmit)
@@ -263,7 +282,7 @@ function submitAnswer(val) {
   } else {
     // Only focus input if it exists (not for button mode)
     nextTick(() => {
-       if (selectedCategory.value !== 'day_of_week') {
+       if (!store.currentQuestion?.text) {
          answerInput.value?.focus()
        }
     })
@@ -271,7 +290,14 @@ function submitAnswer(val) {
 }
 
 async function handleSessionEnd() {
-  const result = await store.submitSession()
+  showNewBadges(await store.submitSession())
+}
+
+async function retrySave() {
+  showNewBadges(await store.saveSession())
+}
+
+function showNewBadges(result) {
   if (result.new_badges && result.new_badges.length > 0) {
     newBadges.value = result.new_badges
     currentBadgeIndex.value = 0
@@ -335,7 +361,12 @@ function handleContinue() {
   }
 }
 
-function playAgain() { store.startGame(); timer.reset(); timer.start(); nextTick(() => answerInput.value?.focus()) }
+async function playAgain() {
+  if (!(await store.startGame())) return
+  timer.reset()
+  timer.start()
+  nextTick(() => answerInput.value?.focus())
+}
 function backToConfig() { store.reset() }
 
 function formatTime(ms) {
@@ -349,6 +380,11 @@ onUnmounted(() => { timer.stop() })
 </script>
 
 <style scoped>
+.checking {
+  color: var(--color-subtext);
+  margin: 1rem 0 2rem;
+}
+
 /* Config Page */
 .config-page {
   max-width: 800px;

@@ -1,5 +1,16 @@
 <template>
   <div class="dashboard-page">
+    <div v-if="needsVerification" class="verify-banner">
+      <span>
+        Please confirm your email: we sent a link to <strong>{{ authStore.user.email }}</strong>.
+        It lets you reset your password if you ever forget it.
+      </span>
+      <button class="verify-btn" :disabled="resendState === 'sending' || resendState === 'sent'" @click="resend">
+        {{ resendState === 'sent' ? 'Sent!' : resendState === 'sending' ? 'Sending…' : 'Resend email' }}
+      </button>
+      <span v-if="resendError" class="verify-error">{{ resendError }}</span>
+    </div>
+
     <header class="dash-header animate-fade-in-up">
       <div class="dash-welcome">
         <p class="dash-tag">DASHBOARD</p>
@@ -22,6 +33,7 @@
             <button class="save-btn" @click="saveProfile" :disabled="profileStore.loading">Save</button>
             <button class="cancel-btn" @click="isEditing = false">Cancel</button>
           </div>
+          <p v-if="editError" class="edit-error">{{ editError }}</p>
         </div>
         <hr class="plasma-line" />
       </div>
@@ -125,19 +137,43 @@ const showBadgesOverlay = ref(false)
 
 const isEditing = ref(false)
 const editedName = ref('')
+const editError = ref('')
 
 function startEditing() {
   editedName.value = authStore.profile?.display_name || ''
+  editError.value = ''
   isEditing.value = true
 }
 
 async function saveProfile() {
   const name = editedName.value.trim()
   if (!name) return
+  editError.value = ''
   const { data, error } = await profileStore.updateProfile({ display_name: name })
-  if (!error) {
-    authStore.profile = data // Sync auth store (navbar / welcome text)
-    isEditing.value = false
+  if (error) {
+    editError.value = error.message
+    return
+  }
+  authStore.profile = data // Sync auth store (navbar / welcome text)
+  isEditing.value = false
+}
+
+// Email confirmation reminder
+const needsVerification = computed(() => authStore.emailEnabled && authStore.user && !authStore.user.email_verified)
+const resendState = ref('idle')
+const resendError = ref('')
+
+async function resend() {
+  resendState.value = 'sending'
+  resendError.value = ''
+  const { data, error } = await authStore.resendVerification()
+  if (error) {
+    resendState.value = 'idle'
+    resendError.value = error.message
+  } else if (data.already_verified) {
+    authStore.markEmailVerified()
+  } else {
+    resendState.value = 'sent'
   }
 }
 
@@ -191,6 +227,42 @@ const groupedBadges = computed(() => {
   margin: 0 auto;
   padding: 2rem 1.5rem 4rem;
 }
+
+.verify-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  padding: 0.9rem 1.1rem;
+  margin-bottom: 1.5rem;
+  border-radius: 10px;
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.verify-btn {
+  border: 1px solid var(--color-charcoal);
+  background: var(--color-workshop);
+  border-radius: 8px;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.verify-btn:disabled { opacity: 0.6; cursor: default; }
+
+.verify-error,
+.edit-error {
+  color: var(--color-error);
+  font-size: 0.85rem;
+}
+
+.edit-error { margin-top: 0.5rem; }
 
 .dash-header {
   display: flex;

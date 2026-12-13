@@ -2,59 +2,34 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
-import { useQuestionGenerator } from '@/composables/useQuestionGenerator'
 
 export const useMathlympicsStore = defineStore('mathlympics', () => {
     const authStore = useAuthStore()
-    // State machine: idle → configuring → playing → reviewing
+    // State machine: idle → configuring → starting → playing → reviewing
     const state = ref('idle')
     const category = ref('2x2')
     const setSize = ref(10)
-    const questions = ref([])
+    const gameId = ref(null)
+    const questions = ref([]) // [{ display, text }] — the server keeps the answers
     const answers = ref([])
     const lapTimes = ref([])
     const currentIndex = ref(0)
-    const startTime = ref(null)
     const lapStart = ref(null)
+    const startError = ref('')
     const saveError = ref('')
-
-    const { generate } = useQuestionGenerator()
+    const saving = ref(false)
+    const result = ref(null) // the server's marking of the finished game
 
     const currentQuestion = computed(() => questions.value[currentIndex.value] ?? null)
     const isComplete = computed(() => currentIndex.value >= questions.value.length && questions.value.length > 0)
     const progress = computed(() => questions.value.length > 0 ? currentIndex.value / questions.value.length : 0)
 
-    const score = computed(() => {
-        let s = 0
-        for (let i = 0; i < answers.value.length; i++) {
-            if (answers.value[i] === questions.value[i]?.answer) s++
-        }
-        return s
-    })
-
-    const accuracy = computed(() => {
-        if (answers.value.length === 0) return 0
-        return score.value / answers.value.length
-    })
-
-    const totalTimeMs = computed(() => {
-        return lapTimes.value.reduce((sum, t) => sum + t, 0)
-    })
-
-    const avgTimeMs = computed(() => {
-        if (lapTimes.value.length === 0) return 0
-        return Math.round(totalTimeMs.value / lapTimes.value.length)
-    })
-
-    const results = computed(() => {
-        return questions.value.map((q, i) => ({
-            question: q.display,
-            correctAnswer: q.answer,
-            userAnswer: answers.value[i] ?? null,
-            isCorrect: answers.value[i] === q.answer,
-            timeMs: lapTimes.value[i] ?? 0,
-        }))
-    })
+    // Everything below comes from the server once the game is submitted.
+    const score = computed(() => result.value?.score ?? 0)
+    const accuracy = computed(() => result.value?.accuracy ?? 0)
+    const totalTimeMs = computed(() => result.value?.total_time_ms ?? lapTimes.value.reduce((sum, t) => sum + t, 0))
+    const avgTimeMs = computed(() => result.value?.avg_time_ms ?? 0)
+    const results = computed(() => result.value?.detail ?? [])
 
     function configure(cat, size) {
         category.value = cat
@@ -62,41 +37,47 @@ export const useMathlympicsStore = defineStore('mathlympics', () => {
         state.value = 'configuring'
     }
 
-    function startGame() {
-        questions.value = generate(category.value, setSize.value)
+    /** Ask the server for a new set of questions. Returns true when the game can begin. */
+    async function startGame() {
+        startError.value = ''
+        saveError.value = ''
+        result.value = null
+        state.value = 'starting'
+        try {
+            const game = await api.post('/mathlympics/start', { category: category.value, set_size: setSize.value })
+            gameId.value = game.game_id
+            questions.value = game.questions
+        } catch (error) {
+            startError.value = `Couldn't start the game: ${error.message}`
+            state.value = 'configuring'
+            return false
+        }
         answers.value = []
         lapTimes.value = []
         currentIndex.value = 0
-        startTime.value = Date.now()
-        lapStart.value = Date.now()
+        lapStart.value = performance.now()
         state.value = 'playing'
+        return true
     }
 
     async function saveSession() {
-        if (!authStore.user) return { new_badges: [] }
-
-        const sessionData = {
-            category: category.value,
-            set_size: setSize.value,
-            score: score.value,
-            accuracy: accuracy.value,
-            total_time_ms: totalTimeMs.value,
-            avg_time_ms: avgTimeMs.value,
-            detail: results.value,
-        }
-
         saveError.value = ''
+        saving.value = true
         try {
-            const result = await api.post('/mathlympics/submit', sessionData)
-
-            // Sync profile XP
-            await authStore.fetchProfile()
-
-            return { new_badges: result.new_badges || [] }
+            const saved = await api.post('/mathlympics/submit', {
+                game_id: gameId.value,
+                answers: answers.value,
+                times_ms: lapTimes.value,
+            })
+            result.value = saved
+            await authStore.fetchProfile() // XP may have changed
+            return { new_badges: saved.new_badges || [] }
         } catch (error) {
             console.error('Session submit error:', error)
             saveError.value = `Your result couldn't be saved: ${error.message}`
             return { new_badges: [] }
+        } finally {
+            saving.value = false
         }
     }
 
@@ -109,24 +90,24 @@ export const useMathlympicsStore = defineStore('mathlympics', () => {
     }
 
     function submitAnswer(answer) {
-        const now = Date.now()
+        const now = performance.now()
         answers.value.push(answer)
-        lapTimes.value.push(now - lapStart.value)
+        lapTimes.value.push(Math.round(now - lapStart.value))
         lapStart.value = now
         currentIndex.value++
-        
-        // State update derived from submitSession check in view or separate watcher?
-        // Actually, let's keep it simple. The view should check isComplete.
     }
 
     function reset() {
         state.value = 'idle'
+        gameId.value = null
         questions.value = []
         answers.value = []
         lapTimes.value = []
         currentIndex.value = 0
-        startTime.value = null
         lapStart.value = null
+        result.value = null
+        saveError.value = ''
+        startError.value = ''
     }
 
     const isPlaying = computed(() => state.value === 'playing')
@@ -149,6 +130,9 @@ export const useMathlympicsStore = defineStore('mathlympics', () => {
         totalTimeMs,
         avgTimeMs,
         results,
+        result,
+        saving,
+        startError,
         saveError,
         isPlaying,
         pendingNavigation,
@@ -156,6 +140,7 @@ export const useMathlympicsStore = defineStore('mathlympics', () => {
         startGame,
         submitAnswer,
         submitSession,
+        saveSession,
         reset,
     }
 })

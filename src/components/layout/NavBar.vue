@@ -41,7 +41,10 @@
             <component :is="Zap" :size="14" class="xp-icon" />
             <span>{{ authStore.profile.xp ?? 0 }} XP</span>
           </div>
-          <button @click="handleSignOut" class="nav-btn nav-btn--ghost">
+          <router-link to="/settings" class="nav-btn nav-btn--ghost" title="Settings" aria-label="Settings" active-class="nav-btn--active">
+            <component :is="Settings" :size="16" />
+          </router-link>
+          <button @click="handleSignOut" class="nav-btn nav-btn--ghost" title="Sign out" aria-label="Sign out">
             <component :is="LogOut" :size="16" />
             <span class="btn-label">Sign Out</span>
           </button>
@@ -73,6 +76,7 @@
           <router-link to="/signup" class="mobile-link mobile-link--primary">Get Started</router-link>
         </template>
         <template v-else>
+          <router-link to="/settings" class="mobile-link">Settings</router-link>
           <button @click="handleSignOut" class="mobile-link">Sign Out</button>
         </template>
       </div>
@@ -84,7 +88,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { LayoutDashboard, BookOpen, Timer, Trophy, Zap, LogOut, Menu, X } from 'lucide-vue-next'
+import { LayoutDashboard, BookOpen, Timer, Trophy, Zap, LogOut, Menu, Settings, X } from 'lucide-vue-next'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -300,6 +304,13 @@ async function handleSignOut() {
 }
 
 /* Responsive: the signed-in desktop bar needs ~1000px, so switch to the menu below that. */
+/* Narrow desktops: Sign Out becomes an icon so everything fits on one line. */
+@media (max-width: 1200px) {
+  .btn-label {
+    display: none;
+  }
+}
+
 @media (max-width: 1024px) {
   .navbar-links {
     display: none;

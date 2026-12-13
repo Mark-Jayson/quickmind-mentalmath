@@ -35,6 +35,9 @@ catalog itself every time it starts (see step 3).
    | `JWT_SECRET` | A long random string. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
    | `GOOGLE_CLIENT_ID` | *(optional)* Enables "Sign in with Google" (see step 4) |
    | `JWT_EXPIRES_DAYS` | *(optional)* Login lifetime in days, default `7` |
+   | `CONTACT_EMAIL` | *(recommended)* Shown on the Privacy, Terms and footer, and in parent emails |
+   | `RESEND_API_KEY` or `BREVO_API_KEY`, plus `MAIL_FROM` | *(recommended)* Turns on password reset and email confirmation (see step 5) |
+   | `APP_URL` | *(optional)* Public address used in email links. Defaults to Railway's domain |
 
 4. **Settings → Networking → Generate Domain** to get a public URL.
 
@@ -69,6 +72,38 @@ Open the service → **Deployments** → latest deployment → **Deploy Logs**.
    on the Sign In / Sign Up pages. When the variable isn't set, the button is hidden.
 
 A Google sign-in whose email matches an existing email/password account is linked to that account.
+(If that account never confirmed its email, the Google owner takes it over and the old password stops working.)
+
+Use `https://YOUR-DOMAIN/privacy` and `https://YOUR-DOMAIN/terms` as the privacy policy and
+terms links on Google's OAuth consent screen.
+
+## 5. (Recommended) Email: password reset and confirmation
+
+Without an email provider, "Forgot your password?" is hidden and nobody can recover a lost
+password. Railway blocks outgoing SMTP on most plans, so the app sends mail over HTTPS using
+one of these (both have free tiers):
+
+- **Resend** (resend.com): needs a domain you own (add its DNS records in Resend). Set
+  `RESEND_API_KEY` and `MAIL_FROM`, e.g. `QuickMind <hello@yourdomain.com>`.
+- **Brevo** (brevo.com): can send from a single verified address if you don't have a domain
+  yet. Set `BREVO_API_KEY` and `MAIL_FROM` to that verified address.
+
+Emails are only sent for password resets and email confirmation. Links use `APP_URL`, or
+`https://$RAILWAY_PUBLIC_DOMAIN` when that isn't set (never the visitor's Host header).
+
+## Safety features (for a public launch)
+
+- **Mathlympics results are checked on the server.** The server creates the questions and keeps
+  the answers; the browser only sends answers and timings. Recorded times can't be shorter than
+  the real time the server saw (minus 2 s for network delay) or faster than 0.4 s per question.
+  Someone writing a bot that genuinely solves questions could still post fast times, so keep an
+  eye on the top of the boards.
+- **Kids:** sign-up asks for a birth year. Anyone who might be under 13 needs a parent to create
+  the account with the parent's email and consent. Kids' accounts are hidden from public
+  leaderboards by default. Leaderboards only ever show usernames.
+- **Names:** usernames and names are checked against a word list (`api/_lib/names.py`; add words there).
+- **Rate limits:** sign-in, sign-up, password reset and game starts are rate-limited in memory.
+  That's fine for one Railway instance; if you scale to several replicas, move it to Postgres/Redis.
 
 ---
 

@@ -6,6 +6,8 @@ import bcrypt
 import jwt
 from fastapi import HTTPException, Request
 
+from .db import get_conn
+
 JWT_ALGORITHM = "HS256"
 GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
@@ -47,11 +49,12 @@ def verify_password(password: str, password_hash: str | None) -> bool:
 
 # ── Session tokens ───────────────────────────────────────────
 
-def create_access_token(user_id: str, email: str) -> str:
+def create_access_token(user_id: str, email: str, token_version: int = 0) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "email": email,
+        "tv": token_version,  # bumped on password change/reset to sign out other devices
         "iat": now,
         "exp": now + _token_ttl(),
     }
@@ -76,7 +79,17 @@ def get_current_user(request: Request) -> dict:
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
-    return {"id": payload["sub"], "email": payload.get("email")}
+    # Make sure the account still exists and this session wasn't signed out
+    # by a password change.
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT email, token_version FROM users WHERE id = %s", (payload["sub"],))
+        row = cur.fetchone()
+    if row is None:
+        raise HTTPException(status_code=401, detail="Account no longer exists")
+    if row["token_version"] != payload.get("tv", 0):
+        raise HTTPException(status_code=401, detail="Session expired, please sign in again")
+
+    return {"id": payload["sub"], "email": row["email"]}
 
 
 # ── Google Sign-In ───────────────────────────────────────────

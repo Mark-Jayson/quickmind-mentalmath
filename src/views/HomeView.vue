@@ -5,16 +5,17 @@
       <div class="hero-bg-animate"></div>
       <div class="hero-inner">
         <div class="hero-content">
+          <div v-if="route.query.deleted" class="deleted-note">Your account and data have been deleted.</div>
           <div class="hero-badge animate-fade-in-up">
             <span class="pulse-dot"></span>
-            v2.0 Now Available
+            Free for kids and adults
           </div>
           <h1 class="hero-title animate-fade-in-up delay-100">
             Master<br />
             <span class="text-gradient">Mental Mathematics.</span>
           </h1>
           <p class="hero-subtitle animate-fade-in-up delay-200">
-            Master the art of mental calculation. Learn advanced techniques, challenge your cognitive limits, and join a global community of mathletes.
+            Learn the shortcuts that make big calculations easy to do in your head, then test yourself against the clock and other players.
           </p>
           <div class="hero-actions animate-fade-in-up delay-300">
             <router-link :to="isAuthenticated ? '/dashboard' : '/signup'">
@@ -65,18 +66,18 @@
     <div class="stats-strip">
       <div class="stats-inner">
         <div class="stat-item">
-          <span class="stat-num">10+</span>
+          <span class="stat-num">10</span>
           <span class="stat-label">Interactive Lessons</span>
         </div>
         <div class="stat-divider"></div>
         <div class="stat-item">
-          <span class="stat-num">100+</span>
-          <span class="stat-label">Challenges Solved</span>
+          <span class="stat-num">6</span>
+          <span class="stat-label">Challenge Categories</span>
         </div>
         <div class="stat-divider"></div>
         <div class="stat-item">
-          <span class="stat-num">#1</span>
-          <span class="stat-label">Mental Math Platform</span>
+          <span class="stat-num">Free</span>
+          <span class="stat-label">No Ads, No Tracking</span>
         </div>
       </div>
     </div>
@@ -108,21 +109,21 @@
             <p class="section-tag">COMPETE & CLIMB</p>
             <h2>Rise through the ranks</h2>
             <p class="section-desc">
-              Test your skills against the world's best mental calculators. Earn badges, track your streak, and see your name on the global leaderboard.
+              Race the clock in six challenge categories. Earn badges and XP, and see your username climb the leaderboard.
             </p>
           </div>
-          <div class="gamification-stats">
+          <div v-if="stats" class="gamification-stats">
             <div class="stat-box">
-              <div class="stat-value">Platinum</div>
-              <div class="stat-label">Current Rank</div>
+              <div class="stat-value">{{ formatCount(stats.players) }}</div>
+              <div class="stat-label">Players</div>
             </div>
             <div class="stat-box">
-              <div class="stat-value">14 Day</div>
-              <div class="stat-label">Streak</div>
+              <div class="stat-value">{{ formatCount(stats.games) }}</div>
+              <div class="stat-label">Games Played</div>
             </div>
             <div class="stat-box">
-              <div class="stat-value">Top 5%</div>
-              <div class="stat-label">Global Percentile</div>
+              <div class="stat-value">{{ formatCount(stats.problems) }}</div>
+              <div class="stat-label">Problems Solved</div>
             </div>
           </div>
           <router-link :to="isAuthenticated ? '/leaderboard' : '/signup'">
@@ -133,40 +134,23 @@
           <div class="leaderboard-card glass-panel">
             <div class="lb-header">
               <span>Rank</span>
-              <span>User</span>
-              <span>XP</span>
+              <span>Player · 2×2, 10 questions</span>
+              <span>Time</span>
             </div>
-            <div class="lb-row top-1">
+            <div v-for="(entry, i) in topPlayers" :key="i" :class="['lb-row', i < 3 ? `top-${i + 1}` : '']">
+              <span class="lb-rank">{{ entry.rank }}</span>
+              <div class="lb-user">
+                <div class="lb-avatar" :style="{ backgroundColor: avatarColors[i % avatarColors.length] }">
+                  {{ entry.username ? entry.username.slice(0, 2).toUpperCase() : '?' }}
+                </div>
+                <span>{{ entry.username || 'Private player' }}</span>
+              </div>
+              <span class="lb-xp">{{ formatSeconds(entry.total_time_ms) }}</span>
+            </div>
+            <div v-if="topPlayers.length === 0" class="lb-row lb-empty">
               <span class="lb-rank">1</span>
-              <div class="lb-user">
-                <div class="lb-avatar" style="background-color: #fca5a5">MJ</div>
-                <span>MathWizard</span>
-              </div>
-              <span class="lb-xp">12,450</span>
-            </div>
-            <div class="lb-row top-2">
-              <span class="lb-rank">2</span>
-              <div class="lb-user">
-                <div class="lb-avatar" style="background-color: #93c5fd">AL</div>
-                <span>Alex_Calc</span>
-              </div>
-              <span class="lb-xp">11,200</span>
-            </div>
-            <div class="lb-row top-3">
-              <span class="lb-rank">3</span>
-              <div class="lb-user">
-                <div class="lb-avatar" style="background-color: #86efac">SK</div>
-                <span>SpeedKing</span>
-              </div>
-              <span class="lb-xp">10,890</span>
-            </div>
-            <div class="lb-row">
-              <span class="lb-rank">4</span>
-              <div class="lb-user">
-                <div class="lb-avatar" style="background-color: #fdba74">YN</div>
-                <span>YouNext</span>
-              </div>
-              <span class="lb-xp">9,450</span>
+              <div class="lb-user"><span>No scores yet. Be the first!</span></div>
+              <span class="lb-xp">–</span>
             </div>
           </div>
         </div>
@@ -206,17 +190,44 @@
 </template>
 
 <script setup>
+import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
+import { api } from '@/lib/api'
 import QmButton from '@/components/ui/QmButton.vue'
 import { useAuthStore } from '@/stores/auth'
 import { BookOpen, Timer, Trophy, Brain, ArrowRight } from 'lucide-vue-next'
 
 const { isAuthenticated } = storeToRefs(useAuthStore())
+const route = useRoute()
+
+// Real numbers only: live site stats and the current top players.
+const stats = ref(null)
+const topPlayers = ref([])
+const avatarColors = ['#fca5a5', '#93c5fd', '#86efac', '#fdba74']
+
+onMounted(async () => {
+  const [statsResult, boardResult] = await Promise.allSettled([
+    api.get('/stats'),
+    api.get('/leaderboard?category=2x2&set_size=10'),
+  ])
+  if (statsResult.status === 'fulfilled') stats.value = statsResult.value
+  if (boardResult.status === 'fulfilled') topPlayers.value = (boardResult.value || []).slice(0, 4)
+})
+
+function formatCount(n) {
+  return new Intl.NumberFormat('en', { notation: n >= 10000 ? 'compact' : 'standard' }).format(n || 0)
+}
+
+function formatSeconds(ms) {
+  const secs = Math.round(ms / 1000)
+  return secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`
+}
 
 const features = [
-  { icon: BookOpen, title: 'Interactive Lessons', desc: 'Step-by-step techniques from Arthur Benjamin\'s "Secrets of Mental Math" with worked examples and practice.' },
+  { icon: BookOpen, title: 'Interactive Lessons', desc: 'Step-by-step lessons on the methods Arthur Benjamin popularised in "Secrets of Mental Math", with worked examples and practice.' },
   { icon: Timer, title: 'Challenges', desc: 'Timed challenges across 6 categories. Track your speed and accuracy as you improve.' },
-  { icon: Trophy, title: 'Global Leaderboards', desc: 'Compete against other mental math enthusiasts. Climb the ranks by accuracy and speed.' },
+  { icon: Trophy, title: 'Leaderboards', desc: 'Compete with other players on accuracy and speed. Only usernames are shown, and kids are private by default.' },
   { icon: Brain, title: 'Memory Techniques', desc: 'Learn the phonetic code and workspace management strategies used by professionals.' },
 ]
 
@@ -268,6 +279,18 @@ const categories = [
   z-index: 1;
 }
 
+
+.deleted-note {
+  display: inline-block;
+  margin-bottom: 1rem;
+  padding: 0.6rem 1rem;
+  border-radius: 8px;
+  background: var(--color-plasma-soft);
+  color: var(--color-plasma-dim);
+  font-size: 0.9rem;
+}
+
+.lb-empty span { color: var(--color-subtext); }
 
 .hero-badge {
   display: inline-flex;

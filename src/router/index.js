@@ -49,6 +49,37 @@ const routes = [
         component: () => import('@/views/LeaderboardView.vue'),
     },
     {
+        path: '/settings',
+        name: 'Settings',
+        component: () => import('@/views/SettingsView.vue'),
+        meta: { requiresAuth: true },
+    },
+    {
+        path: '/forgot-password',
+        name: 'ForgotPassword',
+        component: () => import('@/views/ForgotPasswordView.vue'),
+    },
+    {
+        path: '/reset-password',
+        name: 'ResetPassword',
+        component: () => import('@/views/ResetPasswordView.vue'),
+    },
+    {
+        path: '/verify-email',
+        name: 'VerifyEmail',
+        component: () => import('@/views/VerifyEmailView.vue'),
+    },
+    {
+        path: '/privacy',
+        name: 'Privacy',
+        component: () => import('@/views/PrivacyView.vue'),
+    },
+    {
+        path: '/terms',
+        name: 'Terms',
+        component: () => import('@/views/TermsView.vue'),
+    },
+    {
         path: '/:pathMatch(.*)*',
         name: 'NotFound',
         component: () => import('@/views/NotFoundView.vue'),

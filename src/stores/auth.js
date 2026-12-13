@@ -10,6 +10,8 @@ export const useAuthStore = defineStore('auth', () => {
     const loading = ref(false)
     const initialized = ref(false)
     const googleClientId = ref(null)
+    const emailEnabled = ref(false) // password reset & verification emails are set up
+    const contactEmail = ref(null)
 
     const isAuthenticated = computed(() => !!user.value)
 
@@ -23,7 +25,11 @@ export const useAuthStore = defineStore('auth', () => {
 
     async function doInit() {
         const configPromise = api.get('/config')
-            .then(cfg => { googleClientId.value = cfg?.google_client_id || null })
+            .then(cfg => {
+                googleClientId.value = cfg?.google_client_id || null
+                emailEnabled.value = !!cfg?.email_enabled
+                contactEmail.value = cfg?.contact_email || null
+            })
             .catch(() => { googleClientId.value = null })
 
         try {
@@ -60,7 +66,7 @@ export const useAuthStore = defineStore('auth', () => {
         }
     }
 
-    async function signUp(email, password, username, displayName) {
+    async function signUp(email, password, username, displayName, { birthYear = null, parentConsent = false } = {}) {
         loading.value = true
         try {
             const data = await api.post('/auth/signup', {
@@ -68,6 +74,8 @@ export const useAuthStore = defineStore('auth', () => {
                 password,
                 username,
                 display_name: displayName,
+                birth_year: birthYear,
+                parent_consent: parentConsent,
             })
             applySession(data)
             return { data, error: null }
@@ -104,6 +112,53 @@ export const useAuthStore = defineStore('auth', () => {
         }
     }
 
+    // Returns { data, error } like the other actions, so views can show messages.
+    async function call(fn) {
+        try {
+            return { data: await fn(), error: null }
+        } catch (error) {
+            return { data: null, error }
+        }
+    }
+
+    const forgotPassword = (email) => call(() => api.post('/auth/forgot-password', { email }))
+    const verifyEmail = (token) => call(() => api.post('/auth/verify-email', { token }))
+    const resendVerification = () => call(() => api.post('/auth/resend-verification'))
+
+    async function resetPassword(token, password) {
+        const result = await call(() => api.post('/auth/reset-password', { token, password }))
+        if (result.data) applySession(result.data)
+        return result
+    }
+
+    async function changePassword(currentPassword, newPassword) {
+        const result = await call(() => api.post('/auth/change-password', {
+            current_password: currentPassword || null,
+            new_password: newPassword,
+        }))
+        if (result.data) applySession(result.data) // keeps this device signed in
+        return result
+    }
+
+    async function updateProfile(updates) {
+        const result = await call(() => api.put('/auth/profile', updates))
+        if (result.data) profile.value = result.data
+        return result
+    }
+
+    async function deleteAccount({ password = null, confirmUsername = null }) {
+        const result = await call(() => api.post('/auth/delete-account', {
+            password,
+            confirm_username: confirmUsername,
+        }))
+        if (!result.error) await signOut()
+        return result
+    }
+
+    function markEmailVerified() {
+        if (user.value) user.value = { ...user.value, email_verified: true }
+    }
+
     function clearSession() {
         setToken(null)
         user.value = null
@@ -128,6 +183,8 @@ export const useAuthStore = defineStore('auth', () => {
         loading,
         initialized,
         googleClientId,
+        emailEnabled,
+        contactEmail,
         isAuthenticated,
         init,
         fetchProfile,
@@ -135,5 +192,13 @@ export const useAuthStore = defineStore('auth', () => {
         signIn,
         signInWithGoogle,
         signOut,
+        forgotPassword,
+        resetPassword,
+        verifyEmail,
+        resendVerification,
+        changePassword,
+        updateProfile,
+        deleteAccount,
+        markEmailVerified,
     }
 })

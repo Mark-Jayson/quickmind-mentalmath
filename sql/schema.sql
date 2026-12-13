@@ -97,3 +97,45 @@ CREATE INDEX IF NOT EXISTS idx_sessions_best_per_player
 
 CREATE INDEX IF NOT EXISTS idx_sessions_user_played
   ON public.mathlympics_sessions (user_id, played_at DESC);
+
+-- ==========================================
+-- Launch hardening (added after the first deploy; all idempotent)
+-- ==========================================
+
+-- Email verification, kids' accounts, and invalidating old sessions.
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS birth_year SMALLINT;            -- NULL = not asked (treated as 13+)
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS parental_consent_at TIMESTAMPTZ; -- set when a parent creates a child's account
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0; -- bump to sign out everywhere
+
+-- Google already verified these addresses.
+UPDATE public.users SET email_verified = true WHERE google_sub IS NOT NULL AND NOT email_verified;
+
+-- Whether the player's username appears on public leaderboards.
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS leaderboard_visible BOOLEAN NOT NULL DEFAULT true;
+
+-- One-time links sent by email (password reset, email verification).
+-- Only a SHA-256 hash of the token is stored.
+CREATE TABLE IF NOT EXISTS public.auth_tokens (
+  token_hash TEXT PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL CHECK (purpose IN ('reset_password', 'verify_email')),
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON public.auth_tokens (user_id, purpose);
+
+-- Mathlympics games in progress. The server creates the questions and keeps
+-- the answers here, so results are marked server-side.
+CREATE TABLE IF NOT EXISTS public.mathlympics_games (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  category TEXT NOT NULL,
+  set_size INTEGER NOT NULL,
+  questions JSONB NOT NULL,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now()   -- the row is deleted when the game is submitted
+);
+
+CREATE INDEX IF NOT EXISTS idx_games_started ON public.mathlympics_games (started_at);

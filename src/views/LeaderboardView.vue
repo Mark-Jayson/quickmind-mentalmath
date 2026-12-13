@@ -3,7 +3,7 @@
     <header class="lb-header">
       <p class="lb-tag">LEADERBOARD</p>
       <h1>Top performers</h1>
-      <p class="lb-subtitle">Rankings based on accuracy first, then speed.</p>
+      <p class="lb-subtitle">Each player's best run: accuracy first, then speed. Only usernames are shown.</p>
       <hr class="plasma-line" />
     </header>
 
@@ -65,16 +65,19 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(entry, i) in entries" :key="i" :class="{ 'tr-top': i < 3 }">
+          <tr v-for="(entry, i) in entries" :key="i" :class="{ 'tr-top': i < 3, 'tr-me': entry.is_me }">
             <td class="td-rank">
               <span :class="['rank-badge', `rank-badge--${i + 1}`]">{{ i + 1 }}</span>
             </td>
             <td class="td-player">
               <div class="player-info">
-                <div class="player-avatar">{{ (entry.username || entry.display_name || '?')[0].toUpperCase() }}</div>
+                <div :class="['player-avatar', { 'player-avatar--private': !entry.username }]">
+                  {{ entry.username ? entry.username[0].toUpperCase() : '?' }}
+                </div>
                 <div>
-                  <span class="player-name">{{ entry.display_name || entry.username }}</span>
-                  <span class="player-handle">@{{ entry.username }}</span>
+                  <span v-if="entry.username" class="player-name">{{ entry.username }}</span>
+                  <span v-else class="player-name player-name--private">Private player</span>
+                  <span v-if="entry.is_me" class="player-handle">You</span>
                 </div>
               </div>
             </td>
@@ -223,6 +226,9 @@ watch([selectedCategory, selectedSetSize], () => {
 .th-score, .td-score { width: 80px; }
 
 .tr-top td { background: var(--color-plasma-soft); }
+.tr-me td { box-shadow: inset 0 -2px 0 var(--color-plasma); }
+.player-name--private { color: var(--color-subtext); font-style: italic; font-weight: 500; }
+.player-avatar--private { opacity: 0.5; }
 
 .rank-badge {
   display: inline-flex;

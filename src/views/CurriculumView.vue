@@ -3,7 +3,7 @@
     <header class="cur-header animate-fade-in-up">
       <p class="cur-tag">CURRICULUM</p>
       <h1>Master the techniques</h1>
-      <p class="cur-subtitle">Step-by-step lessons based on Arthur Benjamin's methods.</p>
+      <p class="cur-subtitle">Step-by-step lessons inspired by the methods Arthur Benjamin popularised.</p>
       <hr class="plasma-line" />
     </header>
 

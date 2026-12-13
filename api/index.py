@@ -26,7 +26,8 @@ from ._leaderboard.index import router as leaderboard_router  # noqa: E402
 from ._lessons.index import router as lessons_index_router  # noqa: E402
 from ._lessons.progress import router as lessons_progress_router  # noqa: E402
 from ._lib.auth import check_config, google_client_id  # noqa: E402
-from ._lib.db import close_pool, open_pool  # noqa: E402
+from ._lib import mailer  # noqa: E402
+from ._lib.db import close_pool, get_conn, open_pool  # noqa: E402
 from ._mathlympics.history import router as mathlympics_history_router  # noqa: E402
 from ._mathlympics.submit import router as mathlympics_submit_router  # noqa: E402
 from .init_db import apply_schema  # noqa: E402
@@ -117,7 +118,28 @@ def health():
 @app.get("/api/config")
 def public_config():
     """Runtime config the frontend needs (no secrets)."""
-    return {"google_client_id": google_client_id()}
+    return {
+        "google_client_id": google_client_id(),
+        "email_enabled": mailer.email_enabled(),  # password reset & verification links
+        "contact_email": os.environ.get("CONTACT_EMAIL") or None,
+    }
+
+
+@app.get("/api/stats")
+def public_stats():
+    """Real numbers for the home page (cached by the browser for a few minutes)."""
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT
+              (SELECT count(*) FROM profiles) AS players,
+              (SELECT count(*) FROM mathlympics_sessions) AS games,
+              (SELECT coalesce(sum(set_size), 0) FROM mathlympics_sessions) AS problems,
+              (SELECT count(*) FROM user_lesson_progress WHERE completed) AS lessons_completed
+            """
+        )
+        stats = cur.fetchone()
+    return JSONResponse(stats, headers={"Cache-Control": "public, max-age=300"})
 
 
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
