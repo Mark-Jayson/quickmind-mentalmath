@@ -1,232 +1,272 @@
 <template>
   <div class="lesson-quiz">
     <div v-if="state === 'intro'" class="quiz-intro animate-fade-in">
-      <div class="quiz-icon">
-        <component :is="Zap" :size="32" />
-      </div>
+      <div class="quiz-icon"><Zap :size="30" /></div>
       <h3>Mastery Quiz</h3>
-      <p>Prove your mastery of this lesson. You must answer <strong>10 questions</strong> with <strong>100% accuracy</strong> to earn your badge.</p>
+      <p>
+        {{ count }} questions. Get <strong>{{ pass }} or more</strong> right to complete the lesson.
+        If you miss one, you'll see how to solve it.
+      </p>
       <QmButton variant="primary" block @click="startQuiz">Start Quiz</QmButton>
+      <button type="button" class="quiz-link" @click="$emit('review')">Review the lesson first</button>
     </div>
 
-    <div v-else-if="state === 'playing'" class="quiz-playing animate-fade-in">
+    <div v-else-if="state === 'playing' || state === 'feedback'" class="quiz-playing">
       <div class="quiz-header">
-        <span class="step-count">Question {{ currentIndex + 1 }}/10</span>
-        <div class="mini-progress-bar">
-          <div class="bar-fill" :style="{ width: `${(currentIndex / 10) * 100}%` }" />
+        <span class="step-count">Question {{ index + 1 }} of {{ count }}</span>
+        <div class="quiz-dots" aria-hidden="true">
+          <span
+            v-for="(q, i) in questions"
+            :key="i"
+            :class="['quiz-dot', {
+              'quiz-dot--right': results[i] === true,
+              'quiz-dot--wrong': results[i] === false,
+              'quiz-dot--current': i === index,
+            }]"
+          />
         </div>
       </div>
 
-      <div class="quiz-question">
-        <div class="question-display">{{ currentQuestion.display }}</div>
-        <input
-          ref="answerInput"
-          v-model="userAnswer"
-          type="text"
-          class="quiz-input"
-          :placeholder="currentQuestion.answer && isNaN(Number(currentQuestion.answer)) ? 'e.g. Monday or Mon' : 'Type answer...'"
-          @keyup.enter="submit"
+      <div class="quiz-stage">
+        <ProblemDisplay
+          :tokens="current.tokens"
+          :answer="state === 'feedback' || flashRight ? current.answer : null"
         />
       </div>
 
-      <QmButton variant="primary" block :disabled="!userAnswer" @click="submit">
-        Submit Answer
-      </QmButton>
+      <template v-if="state === 'playing'">
+        <div class="quiz-input">
+          <AnswerInput
+            ref="inputRef"
+            :key="index"
+            v-model="answer"
+            :kind="current.kind"
+            :state="flashRight ? 'right' : 'idle'"
+            :disabled="flashRight"
+            @submit="submit"
+          />
+        </div>
+        <p class="quiz-flash" :class="{ 'quiz-flash--on': flashRight }">Correct!</p>
+      </template>
+
+      <div v-else class="quiz-feedback animate-fade-in">
+        <p class="quiz-miss">
+          <XCircle :size="18" />
+          Not quite. You said <strong>{{ lastGiven }}</strong>; the answer is <strong>{{ fmt(current.answer) }}</strong>.
+        </p>
+        <p class="quiz-how">Here's how:</p>
+        <SolutionSteps :steps="current.steps" />
+        <QmButton variant="primary" block @click="next">
+          {{ index + 1 < count ? 'Next question' : 'See my result' }}
+        </QmButton>
+      </div>
     </div>
 
     <div v-else-if="state === 'failed'" class="quiz-result failed animate-fade-in">
-      <div class="result-icon">
-        <component :is="XCircle" :size="48" />
-      </div>
-      <h3>Almost there!</h3>
-      <p>You got {{ score }}/10 correct. You need 10/10 for completion. Practice makes perfect!</p>
+      <div class="result-icon"><RotateCcw :size="44" /></div>
+      <h3>So close!</h3>
+      <p>You got {{ score }} out of {{ count }}. You need {{ pass }} to pass. Each try gets easier.</p>
       <QmButton variant="primary" block @click="startQuiz">Try Again</QmButton>
+      <button type="button" class="quiz-link" @click="$emit('review')">Review the lesson</button>
     </div>
 
     <div v-else-if="state === 'passed'" class="quiz-result passed animate-fade-in">
-      <div class="result-icon">
-        <component :is="CheckCircle" :size="48" />
-      </div>
-      <h3>Mastery Certified!</h3>
-      <p>Perfect score! You've successfully completed this lesson and earned 50 XP.</p>
-      <QmButton variant="primary" block @click="$emit('complete', score)">Finish Lesson</QmButton>
+      <div class="result-icon"><CheckCircle :size="44" /></div>
+      <h3>{{ score === count ? 'Perfect score!' : 'Lesson complete!' }}</h3>
+      <p>
+        You got {{ score }} out of {{ count }}.
+        <template v-if="signedIn">That's 50 XP for you.</template>
+        <template v-else>Create a free account to save your progress and earn XP.</template>
+      </p>
+      <QmButton variant="primary" block :loading="saving" @click="$emit('complete', score)">Finish Lesson</QmButton>
     </div>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, nextTick } from 'vue'
-import { useQuestionGenerator } from '@/composables/useQuestionGenerator'
-import { Zap, CheckCircle, XCircle } from 'lucide-vue-next'
+import { Zap, CheckCircle, XCircle, RotateCcw } from 'lucide-vue-next'
 import QmButton from '@/components/ui/QmButton.vue'
+import ProblemDisplay from '@/components/lesson/ProblemDisplay.vue'
+import SolutionSteps from '@/components/lesson/SolutionSteps.vue'
+import AnswerInput from '@/components/lesson/AnswerInput.vue'
+import { makeProblem, isCorrect, fmt } from '@/lessons/solvers'
 
 const props = defineProps({
-  lessonId: { type: String, required: true },
-  category: { type: String, default: 'addition' }
+  solver: { type: String, required: true },
+  count: { type: Number, default: 10 },
+  pass: { type: Number, default: 8 },
+  signedIn: { type: Boolean, default: false },
+  saving: { type: Boolean, default: false },
 })
+defineEmits(['complete', 'review'])
 
-const emit = defineEmits(['complete'])
-
-const { generate } = useQuestionGenerator()
-const state = ref('intro') // intro, playing, failed, passed
+const state = ref('intro') // intro | playing | feedback | passed | failed
 const questions = ref([])
-const currentIndex = ref(0)
-const userAnswer = ref('')
-const score = ref(0)
-const answerInput = ref(null)
+const results = ref([])
+const index = ref(0)
+const answer = ref('')
+const lastGiven = ref('')
+const flashRight = ref(false)
+const inputRef = ref(null)
 
-const currentQuestion = computed(() => questions.value[currentIndex.value])
+const current = computed(() => questions.value[index.value])
+const score = computed(() => results.value.filter(Boolean).length)
 
 function startQuiz() {
-  // Map lesson IDs to generator categories
-  const catMap = {
-    'left_to_right_addition': 'addition',
-    'complement_addition': 'addition',
-    '2by1_multiplication': '2x1',
-    '3by1_multiplication': '3x1',
-    'squaring_numbers': 'squaring',
-    '2by2_criss_cross': '2x2',
-    'phonetic_code': 'phonetic_code',
-    'mental_workspace': '2x2', // Fallback for workspace drills
-    'day_of_week': 'day_of_week',
-    'multiples_11': 'multiples_11'
-  }
-  
-  const genCat = catMap[props.lessonId] || props.category
-  questions.value = generate(genCat, 10)
-  currentIndex.value = 0
-  score.value = 0
-  userAnswer.value = ''
+  questions.value = Array.from({ length: props.count }, () => makeProblem(props.solver))
+  results.value = []
+  index.value = 0
+  answer.value = ''
   state.value = 'playing'
-  
-  nextTick(() => {
-    answerInput.value?.focus()
-  })
 }
 
-const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
-
-function isCorrectAnswer(input, expected) {
-  const given = input.toString().toLowerCase().trim().replace(/,/g, '')
-  const want = expected.toString().toLowerCase().trim()
-  if (given === want) return true
-  // Accept weekday abbreviations like "sat" or "thurs".
-  return WEEKDAYS.includes(want) && given.length >= 3 && want.startsWith(given)
-}
-
-function submit() {
-  if (!userAnswer.value.trim()) return
-  
-  if (isCorrectAnswer(userAnswer.value, currentQuestion.value.answer)) score.value++
-  
-  if (currentIndex.value < 9) {
-    currentIndex.value++
-    userAnswer.value = ''
-    answerInput.value?.focus()
+function submit(given) {
+  if (flashRight.value) return
+  const right = isCorrect(current.value.kind, given, current.value.answer)
+  results.value[index.value] = right
+  lastGiven.value = given
+  if (right) {
+    flashRight.value = true
+    setTimeout(() => {
+      flashRight.value = false
+      next()
+    }, 650)
   } else {
-    // End of quiz
-    if (score.value === 10) {
-      state.value = 'passed'
-    } else {
-      state.value = 'failed'
-    }
+    state.value = 'feedback'
   }
+}
+
+function next() {
+  if (index.value + 1 >= props.count) {
+    state.value = score.value >= props.pass ? 'passed' : 'failed'
+    return
+  }
+  index.value++
+  answer.value = ''
+  state.value = 'playing'
+  nextTick(() => inputRef.value?.focus())
 }
 </script>
 
 <style scoped>
 .lesson-quiz {
-  padding: 2.5rem;
-  background: var(--color-background);
+  padding: 2rem;
+  background: var(--color-background, var(--color-workshop));
   border: 1px solid var(--color-border-light);
   border-radius: 16px;
   text-align: center;
   box-shadow: var(--shadow-elevation-2);
 }
 
-.quiz-icon {
+.quiz-icon, .result-icon {
   width: 64px;
   height: 64px;
-  background: var(--color-plasma-soft);
-  color: var(--color-plasma);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0 auto 1.5rem;
+  margin: 0 auto 1.25rem;
 }
 
-.quiz-intro h3, .quiz-result h3 {
-  font-size: 1.5rem;
-  margin-bottom: 1rem;
-}
+.quiz-icon { background: var(--color-plasma-soft); color: var(--color-plasma); }
+
+.quiz-intro h3, .quiz-result h3 { font-size: 1.5rem; margin-bottom: 0.75rem; }
 
 .quiz-intro p, .quiz-result p {
   color: var(--color-subtext);
-  margin-bottom: 2rem;
+  margin-bottom: 1.75rem;
   line-height: 1.6;
+}
+
+.quiz-link {
+  margin-top: 0.9rem;
+  border: none;
+  background: none;
+  color: var(--color-subtext);
+  text-decoration: underline;
+  font-size: 0.85rem;
+  cursor: pointer;
 }
 
 .quiz-header {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  margin-bottom: 2.5rem;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1.5rem;
 }
 
 .step-count {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 700;
   color: var(--color-plasma);
   text-transform: uppercase;
   letter-spacing: 0.1em;
 }
 
-.mini-progress-bar {
-  height: 6px;
+.quiz-dots { display: flex; gap: 0.35rem; flex-wrap: wrap; justify-content: center; }
+
+.quiz-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
   background: var(--color-workshop-alt);
-  border-radius: 3px;
-  overflow: hidden;
+  transition: background 0.2s, transform 0.2s;
 }
 
-.bar-fill {
-  height: 100%;
-  background: var(--color-plasma);
-  transition: width 0.3s ease;
+.quiz-dot--current { box-shadow: 0 0 0 2px var(--color-plasma); transform: scale(1.15); }
+.quiz-dot--right { background: var(--color-success); }
+.quiz-dot--wrong { background: var(--color-error); }
+
+.quiz-stage {
+  padding: 1.75rem 1rem;
+  border-radius: 14px;
+  background: var(--color-workshop-alt);
+  margin-bottom: 1.25rem;
 }
 
-.quiz-question {
-  margin-bottom: 2.5rem;
+.quiz-input { display: flex; justify-content: center; }
+
+.quiz-flash {
+  margin-top: 0.75rem;
+  height: 1.3rem;
+  font-weight: 700;
+  color: #059669;
+  opacity: 0;
+  transition: opacity 0.15s;
 }
 
-.question-display {
-  font-family: var(--font-family-serif);
-  font-size: 3rem;
-  font-weight: 800;
+.quiz-flash--on { opacity: 1; }
+
+.quiz-feedback { display: flex; flex-direction: column; gap: 0.75rem; text-align: left; }
+
+.quiz-miss {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: #fef2f2;
   color: var(--color-charcoal);
-  margin-bottom: 2rem;
+  line-height: 1.5;
 }
 
-.quiz-input {
-  width: 100%;
-  padding: 1rem;
-  font-size: 1.5rem;
-  text-align: center;
-  border: 2px solid var(--color-border-light);
-  border-radius: 12px;
-  outline: none;
-  transition: border-color 0.2s;
-  font-family: var(--font-family-mono);
+.quiz-miss svg { color: var(--color-error); flex-shrink: 0; margin-top: 0.15rem; }
+
+.quiz-how {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-subtext);
 }
 
-.quiz-input:focus {
-  border-color: var(--color-plasma);
-}
+.result-icon { margin-bottom: 1rem; }
+.passed .result-icon { background: #ecfdf5; color: #059669; }
+.failed .result-icon { background: #fffbeb; color: #d97706; }
 
-.result-icon {
-  margin-bottom: 1.5rem;
+@media (max-width: 480px) {
+  .lesson-quiz { padding: 1.25rem; }
 }
-
-.passed .result-icon { color: var(--color-success); }
-.failed .result-icon { color: var(--color-error); }
 </style>
