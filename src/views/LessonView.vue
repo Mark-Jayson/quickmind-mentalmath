@@ -13,7 +13,14 @@
 
     <!-- Lesson Steps -->
     <div class="lesson-content">
-      <template v-if="!showQuiz">
+      <div v-if="isMissing" class="lesson-missing">
+        <p>We couldn't find that lesson. It may have been renamed or removed.</p>
+        <router-link to="/curriculum">
+          <QmButton variant="primary">Browse the Curriculum</QmButton>
+        </router-link>
+      </div>
+
+      <template v-else-if="!showQuiz">
         <div class="steps-nav">
           <button
             v-for="(step, i) in lessonData.steps"
@@ -193,11 +200,13 @@ const lessonsDB = {
   },
 }
 
+const isMissing = computed(() => !lessonsDB[route.params.id])
+
 const lessonData = computed(() => {
   return lessonsDB[route.params.id] || {
     title: 'Lesson Not Found',
     description: 'This lesson does not exist.',
-    steps: [{ title: 'Not Found', content: '<p>Please go back to the curriculum.</p>' }],
+    steps: [],
   }
 })
 
@@ -260,6 +269,14 @@ function handleOverlayClose() {
 .back-link:hover { color: var(--color-plasma); }
 
 .lesson-header { margin-bottom: 2rem; }
+
+.lesson-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+  color: var(--color-subtext);
+}
 
 .lesson-tag {
   font-size: 0.62rem;

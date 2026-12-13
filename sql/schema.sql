@@ -91,5 +91,9 @@ CREATE TABLE IF NOT EXISTS public.mathlympics_sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_leaderboard
   ON public.mathlympics_sessions (category, set_size, accuracy DESC, total_time_ms ASC);
 
+-- Leaderboard ranks each player's best run (DISTINCT ON user_id).
+CREATE INDEX IF NOT EXISTS idx_sessions_best_per_player
+  ON public.mathlympics_sessions (category, set_size, user_id, accuracy DESC, total_time_ms ASC, played_at ASC);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_user_played
   ON public.mathlympics_sessions (user_id, played_at DESC);

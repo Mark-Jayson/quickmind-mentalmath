@@ -262,9 +262,21 @@ watch([selectedCategory, selectedSetSize], () => {
 .td-accuracy { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-plasma-dim); }
 .td-time, .td-score { font-variant-numeric: tabular-nums; color: var(--color-subtext); }
 
+.filter-options { flex-wrap: wrap; }
+.lb-table-container { overflow-x: auto; }
+
 @media (max-width: 768px) {
   .lb-filters { flex-direction: column; gap: 1rem; }
   .th-score, .td-score { display: none; }
+}
+
+@media (max-width: 480px) {
+  .lb-table th, .lb-table td { padding-left: 0.4rem; padding-right: 0.4rem; }
+  .th-rank, .td-rank { width: 36px; }
+  .th-accuracy, .td-accuracy, .th-time, .td-time { width: 56px; }
+  .player-info { gap: 0.45rem; }
+  .player-avatar { display: none; }
+  .player-name { font-size: 0.82rem; }
 }
 
 .lb-loading {

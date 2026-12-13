@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
+from .._leaderboard.index import BEST_RUN_PER_PLAYER_SQL, RANK_ORDER_SQL
 from .._lib.auth import get_current_user
 from .._lib.badges import BadgeEntry, award_badges
 from .._lib.db import get_conn
@@ -65,12 +66,13 @@ def milestone_badges(conn: Connection, user_id: str, session: SessionSubmit) -> 
         if session.set_size == 40:
             badges.append("mathlympics_40_set")
 
-        # Leaderboard top-3 medal for this category & set size.
+        # Leaderboard top-3 medal for this category & set size (ranked by each
+        # player's best run, exactly like the leaderboard page).
         cur.execute(
-            """
-            SELECT user_id FROM mathlympics_sessions
-            WHERE category = %s AND set_size = %s
-            ORDER BY accuracy DESC, total_time_ms ASC, played_at ASC
+            f"""
+            WITH best AS ({BEST_RUN_PER_PLAYER_SQL})
+            SELECT best.user_id FROM best
+            ORDER BY {RANK_ORDER_SQL}
             LIMIT 3
             """,
             (session.category, session.set_size),

@@ -88,3 +88,27 @@ def test_unknown_api_route_is_json_404(client):
     res = client.get("/api/does-not-exist")
     assert res.status_code == 404
     assert res.json()["detail"] == "Not found"
+
+
+def test_google_signup_username_does_not_expose_email(client, monkeypatch):
+    from api._auth import routes
+
+    claims = {
+        "sub": "google-sub-123",
+        "email": "secret.address99@gmail.com",
+        "email_verified": True,
+        "name": "José María",
+        "given_name": "José",
+    }
+    monkeypatch.setattr(routes, "verify_google_id_token", lambda credential: claims)
+
+    res = client.post("/api/auth/google", json={"credential": "x" * 20})
+    assert res.status_code == 200, res.text
+    profile = res.json()["profile"]
+    assert profile["display_name"] == "José María"
+    assert profile["username"].startswith("jose") and len(profile["username"]) == 8
+    assert "secret" not in profile["username"]
+
+    # Signing in again finds the same account.
+    again = client.post("/api/auth/google", json={"credential": "x" * 20}).json()
+    assert again["profile"]["username"] == profile["username"]

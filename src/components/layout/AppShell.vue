@@ -11,11 +11,15 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import NavBar from './NavBar.vue'
+import { useMathlympicsStore } from '@/stores/mathlympics'
 
 const route = useRoute()
+const mathStore = useMathlympicsStore()
 
+// Focus mode: hide the navbar while a Mathlympics game is in progress so the
+// game's own top bar (timer, progress, quit) is visible.
 const isFullscreen = computed(() => {
-  return route.name === 'Mathlympics' && route.query.playing === 'true'
+  return route.name === 'Mathlympics' && mathStore.isPlaying
 })
 </script>
 
@@ -25,6 +29,8 @@ const isFullscreen = computed(() => {
   display: flex;
   flex-direction: column;
   background: var(--color-workshop);
+  /* Stray decorative elements (e.g. hidden badge tooltips) must not cause sideways scrolling on phones. */
+  overflow-x: clip;
 }
 
 .app-content {

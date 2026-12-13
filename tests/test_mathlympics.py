@@ -91,7 +91,8 @@ def test_leaderboard_and_history(client, make_user):
     )
 
     board = client.get("/api/leaderboard", params={"category": "2x1", "set_size": 10}).json()
-    assert [(e["rank"], e["username"]) for e in board] == [(1, "fast"), (2, "slow"), (3, "fast")]
+    # One row per player, ranked by their best run.
+    assert [(e["rank"], e["username"]) for e in board] == [(1, "fast"), (2, "slow")]
 
     # Different filter -> empty
     assert client.get("/api/leaderboard", params={"category": "2x2", "set_size": 10}).json() == []
@@ -100,3 +101,24 @@ def test_leaderboard_and_history(client, make_user):
     history = client.get("/api/mathlympics/history", params={"limit": 5}, headers=fast["headers"]).json()
     assert len(history) == 2
     assert history[0]["played_at"] >= history[1]["played_at"]
+
+
+def test_leaderboard_ranks_each_players_best_run_once(client, make_user):
+    alice = make_user("alice")
+    bob = make_user("bob")
+    params = {"category": "2x2", "set_size": 10}
+    run = dict(category="2x2", set_size=10, detail=[])
+
+    # Alice plays three times; only her best run (100%, 30s) should count.
+    for acc, ms in [(0.8, 20_000), (1.0, 30_000), (0.9, 10_000)]:
+        res = client.post("/api/mathlympics/submit", headers=alice["headers"],
+                          json=session(**run, score=int(acc * 10), accuracy=acc, total_time_ms=ms, avg_time_ms=ms // 10))
+        assert res.status_code == 201, res.text
+    client.post("/api/mathlympics/submit", headers=bob["headers"],
+                json=session(**run, score=10, accuracy=1.0, total_time_ms=40_000, avg_time_ms=4_000))
+
+    board = client.get("/api/leaderboard", params=params).json()
+    assert [(r["rank"], r["username"], r["accuracy"], r["total_time_ms"]) for r in board] == [
+        (1, "alice", 1.0, 30_000),
+        (2, "bob", 1.0, 40_000),
+    ]

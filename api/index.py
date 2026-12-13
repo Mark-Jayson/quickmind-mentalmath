@@ -148,4 +148,11 @@ if (DIST_DIR / "index.html").is_file():
         candidate = (DIST_DIR / full_path).resolve()
         if full_path and candidate.is_file() and DIST_DIR in candidate.parents:
             return FileResponse(candidate)
-        return FileResponse(DIST_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+        return FileResponse(
+            DIST_DIR / "index.html",
+            headers={
+                "Cache-Control": "no-cache",
+                # Lets the Google sign-in popup message back to this page.
+                "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+            },
+        )

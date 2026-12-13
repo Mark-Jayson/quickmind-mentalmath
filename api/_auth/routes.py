@@ -1,6 +1,7 @@
 """Email/password and Google sign-in endpoints."""
 import re
 import secrets
+import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException
 from psycopg import Connection, errors
@@ -29,18 +30,26 @@ def _session_payload(conn: Connection, user_id: str, email: str) -> dict:
     }
 
 
+def _username_base(name: str | None) -> str:
+    """'José María' -> 'josemaria' (ASCII letters/digits only, max 20 chars)."""
+    ascii_name = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode()
+    base = re.sub(r"[^a-z0-9]", "", ascii_name.lower())[:20]
+    return base if len(base) >= 3 else "player"
+
+
 def _unique_username(conn: Connection, base: str) -> str:
-    base = re.sub(r"[^A-Za-z0-9_.]", "", base)[:24] or "user"
-    if len(base) < 3:
-        base = f"{base}user"
-    candidate = base
+    """Pick an unused `<base><4 digits>` username, e.g. 'mark4821'.
+
+    Usernames are public (leaderboard), so they're built from the person's
+    name rather than their email address.
+    """
     with conn.cursor() as cur:
-        for _ in range(10):
+        for _ in range(20):
+            candidate = f"{base}{secrets.randbelow(10000):04d}"
             cur.execute("SELECT 1 FROM profiles WHERE lower(username) = lower(%s)", (candidate,))
             if cur.fetchone() is None:
                 return candidate
-            candidate = f"{base}{secrets.randbelow(10000):04d}"
-    return f"user_{secrets.token_hex(4)}"
+    return f"player_{secrets.token_hex(4)}"
 
 
 @router.post("/auth/signup", status_code=201)
@@ -108,7 +117,7 @@ def google_login(body: GoogleLoginRequest):
                     (email, google_sub),
                 )
                 user = cur.fetchone()
-                username = _unique_username(conn, email.split("@")[0])
+                username = _unique_username(conn, _username_base(claims.get("given_name") or claims.get("name")))
                 display_name = (claims.get("name") or username)[:60]
                 cur.execute(
                     "INSERT INTO profiles (id, username, display_name, avatar_url) VALUES (%s, %s, %s, %s)",

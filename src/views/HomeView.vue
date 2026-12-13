@@ -17,8 +17,8 @@
             Master the art of mental calculation. Learn advanced techniques, challenge your cognitive limits, and join a global community of mathletes.
           </p>
           <div class="hero-actions animate-fade-in-up delay-300">
-            <router-link to="/signup">
-              <QmButton variant="primary" size="lg" :icon="ArrowRight">Start Training Free</QmButton>
+            <router-link :to="isAuthenticated ? '/dashboard' : '/signup'">
+              <QmButton variant="primary" size="lg" :icon="ArrowRight">{{ isAuthenticated ? 'Go to Dashboard' : 'Start Training Free' }}</QmButton>
             </router-link>
             <router-link to="/mathlympics">
               <QmButton variant="outline" size="lg">Try a Challenge</QmButton>
@@ -125,8 +125,8 @@
               <div class="stat-label">Global Percentile</div>
             </div>
           </div>
-          <router-link to="/signup">
-            <QmButton variant="primary" :icon="Trophy">Join the Competition</QmButton>
+          <router-link :to="isAuthenticated ? '/leaderboard' : '/signup'">
+            <QmButton variant="primary" :icon="Trophy">{{ isAuthenticated ? 'View Leaderboard' : 'Join the Competition' }}</QmButton>
           </router-link>
         </div>
         <div class="gamification-visual animate-fade-in-up">
@@ -178,7 +178,7 @@
       <div class="categories-inner">
         <div class="section-header">
           <p class="section-tag">CATEGORIES</p>
-          <h2>Challenge yourself across<br />four categories</h2>
+          <h2>Challenge yourself across<br />six categories</h2>
         </div>
         <div class="category-grid">
           <div v-for="(cat, i) in categories" :key="i" class="category-card">
@@ -195,9 +195,10 @@
     <section class="cta">
       <div class="cta-inner">
         <h2>Ready to sharpen<br />your mind?</h2>
-        <p>Start training today — it's free.</p>
-        <router-link to="/signup">
-          <QmButton variant="primary" size="lg">Create Account</QmButton>
+        <p v-if="isAuthenticated">Pick up where you left off.</p>
+        <p v-else>Start training today — it's free.</p>
+        <router-link :to="isAuthenticated ? '/curriculum' : '/signup'">
+          <QmButton variant="primary" size="lg">{{ isAuthenticated ? 'Continue Learning' : 'Create Account' }}</QmButton>
         </router-link>
       </div>
     </section>
@@ -205,8 +206,12 @@
 </template>
 
 <script setup>
+import { storeToRefs } from 'pinia'
 import QmButton from '@/components/ui/QmButton.vue'
+import { useAuthStore } from '@/stores/auth'
 import { BookOpen, Timer, Trophy, Brain, ArrowRight } from 'lucide-vue-next'
+
+const { isAuthenticated } = storeToRefs(useAuthStore())
 
 const features = [
   { icon: BookOpen, title: 'Interactive Lessons', desc: 'Step-by-step techniques from Arthur Benjamin\'s "Secrets of Mental Math" with worked examples and practice.' },
@@ -220,6 +225,8 @@ const categories = [
   { name: '3 × 1 Digit', example: '632 × 7', desc: 'Extend the technique to 3-digit multipliers.', level: 'Intermediate' },
   { name: '2 × 2 Digit', example: '46 × 73', desc: 'The criss-cross method for any two 2-digit numbers.', level: 'Advanced' },
   { name: 'Squaring', example: '67²', desc: 'Square any 2-digit number using the a²−b² identity.', level: 'Specialist' },
+  { name: 'Multiples of 11', example: '43 × 11', desc: 'The "sandwich" trick for multiplying any 2-digit number by 11.', level: 'Trick' },
+  { name: 'Day of the Week', example: 'Jul 4', desc: 'Name the weekday of any date with the Doomsday method.', level: 'Calendar' },
 ]
 </script>
 
@@ -261,20 +268,6 @@ const categories = [
   z-index: 1;
 }
 
-@media (max-width: 1024px) {
-  .features-grid, .category-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 640px) {
-  .features-grid, .category-grid {
-    grid-template-columns: 1fr;
-  }
-  .hero-inner {
-    grid-template-columns: 1fr;
-  }
-}
 
 .hero-badge {
   display: inline-flex;
@@ -733,7 +726,7 @@ const categories = [
 
 .category-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 1.5rem;
 }
 
@@ -879,4 +872,20 @@ const categories = [
   }
 }
 
+/* Responsive grids. These must come after the base rules above, or the
+   base rules win and the grids never collapse on small screens. */
+@media (max-width: 1024px) {
+  .features-grid, .category-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .features-grid, .category-grid {
+    grid-template-columns: 1fr;
+  }
+  .hero-inner {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

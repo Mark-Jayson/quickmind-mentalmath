@@ -452,12 +452,12 @@ onUnmounted(() => { timer.stop() })
 
 /* Game Page */
 .game-page {
+  /* The navbar is hidden while playing (see AppShell), so the game fills the screen. */
   height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--color-workshop-alt);
-  padding-top: 0;
-  margin-top: -64px;
 }
 
 .game-hud {

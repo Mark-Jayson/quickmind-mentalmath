@@ -293,8 +293,14 @@ async function handleSignOut() {
   transform: translateY(-8px);
 }
 
-/* Responsive */
-@media (max-width: 768px) {
+.nav-link,
+.nav-btn,
+.xp-badge {
+  white-space: nowrap;
+}
+
+/* Responsive: the signed-in desktop bar needs ~1000px, so switch to the menu below that. */
+@media (max-width: 1024px) {
   .navbar-links {
     display: none;
   }
@@ -311,12 +317,14 @@ async function handleSignOut() {
     display: flex;
   }
 
-  .xp-badge {
-    display: none;
-  }
-
   .nav-btn--ghost,
   .nav-btn--primary {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  .xp-badge {
     display: none;
   }
 }

@@ -48,6 +48,11 @@ const routes = [
         name: 'Leaderboard',
         component: () => import('@/views/LeaderboardView.vue'),
     },
+    {
+        path: '/:pathMatch(.*)*',
+        name: 'NotFound',
+        component: () => import('@/views/NotFoundView.vue'),
+    },
 ]
 
 const router = createRouter({
