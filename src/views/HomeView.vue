@@ -855,7 +855,8 @@ const categories = [
   }
 
   .gamification-inner {
-    grid-template-columns: 1fr;
+    /* minmax(0, …) lets the column shrink to the screen instead of growing to fit the stat row. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 3rem;
   }
 
@@ -863,12 +864,35 @@ const categories = [
     text-align: center;
   }
 
+  .gamification-stats {
+    gap: 0.6rem;
+  }
+
+  .gamification-stats .stat-box {
+    min-width: 0;
+    padding: 0.85rem 0.4rem;
+  }
+
+  .gamification-stats .stat-value {
+    font-size: 1.05rem;
+  }
+
+  .gamification-stats .stat-label {
+    font-size: 0.6rem;
+  }
+
   .gamification-visual {
     order: -1;
   }
-  
+
   .section-header h2 br {
     display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .gamification-stats .stat-value {
+    font-size: 0.92rem;
   }
 }
 
